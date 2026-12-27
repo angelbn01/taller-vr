@@ -9,7 +9,7 @@ import { COLORES } from './config.js';
 const V = THREE.Vector3;
 const linea = new THREE.MeshBasicMaterial({ color: COLORES.amarillo });
 const PASOS_MANO = [
-  'Primero, el suelo\nAgáchate, apoya el mando en el suelo y aprieta el gatillo (dedo índice). Así el taller sale a tu altura.',
+  'Primero, el suelo\nAgáchate, apoya el mando en el suelo con los botones hacia arriba y aprieta el gatillo (dedo índice).\n\nNo toques el botón liso de debajo de la palanca: abre el menú de las gafas.',
   'Punto 1 de 3\nApunta al suelo, a una esquina del lado donde quieres el coche, y aprieta el gatillo (dedo índice).',
   'Punto 2 de 3\nMarca la otra esquina de ese mismo lado.',
   'Punto 3 de 3\nMarca detrás de ti, hasta donde puedas moverte sin chocar.',

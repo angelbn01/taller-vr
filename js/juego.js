@@ -26,12 +26,16 @@ previo.visible = false; escena.add(previo);
 const lienzo = Object.assign(document.createElement('canvas'), { width: 1024, height: 640 }), texCartel = new THREE.CanvasTexture(lienzo); texCartel.colorSpace = THREE.SRGBColorSpace;
 const cartel = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.81), new THREE.MeshBasicMaterial({ map: texCartel, transparent: true, depthTest: false })); cartel.renderOrder = 10; cartel.visible = false; escena.add(cartel);
 let cartelPuesto = false;
-function rotular(t) {
+const rotular = (t) => escribir(lienzo, texCartel, t);
+function escribir(lienzo, tex, t) {
   const d = lienzo.getContext('2d'); d.fillStyle = C.negro; d.fillRect(0, 0, 1024, 640); d.fillStyle = C.amarillo; d.fillRect(0, 0, 1024, 14); d.fillStyle = C.blanco; d.font = '600 44px Inter';
   let y = 90;
   for (const parr of t.split('\n')) { let l = ''; for (const p of parr.split(' ')) { if (l && d.measureText(l + p).width > 930) { d.fillText(l, 46, y); y += 56; l = ''; } l += p + ' '; } d.fillText(l, 46, y); y += parr ? 56 : 24; }
-  texCartel.needsUpdate = true;
+  tex.needsUpdate = true;
 }
+// Cartel que sale cuando las gafas abren su menú encima del juego
+const lienzoMenu = Object.assign(document.createElement('canvas'), { width: 1024, height: 640 }), texMenu = new THREE.CanvasTexture(lienzoMenu); texMenu.colorSpace = THREE.SRGBColorSpace;
+const cartelMenu = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 0.69), new THREE.MeshBasicMaterial({ map: texMenu, transparent: true, depthTest: false })); cartelMenu.renderOrder = 20; cartelMenu.visible = false; escena.add(cartelMenu);
 
 // ---------- Manos ----------
 const manos = {}, porIndice = [];
@@ -379,7 +383,7 @@ function vigilarOrigen(cabeza, giro, t) {
 function mudar(de, a, g) { // lo que estaba en «de» ahora está en «a», girado g
   const dy = a.y - de.y;
   const punto2 = (p) => { const y = p.y; p.sub(de).applyAxisAngle(EJEY, g).add(a); p.y = y + dy; return p; }, dir = (d) => d.applyAxisAngle(EJEY, g);
-  sueloY += dy; if (limites) limites.forEach(punto2); if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
+  sueloY += dy; if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
   if (zonaR && !zona.activa) { punto2(zonaR.a); dir(zonaR.u); dir(zonaR.n); }
   if (zona.activa) { zona.mover(punto2, dir, dy); cartelPuesto = false; }
 }
@@ -394,26 +398,22 @@ function rescatar(cabeza, giro, dt) { // si aun así el taller queda lejos, vuel
 
 // ---------- Zona y sesión ----------
 const zona = new Zona(escena, rotular, montar); zona.grupo.visible = false;
-let sesion = null, modo = '', espacioLimite = null, reloj = 0, cuadro = 0;
-async function pedirLimite() {
-  espacioLimite = null; limites = null;
-  try { const e = await sesion.requestReferenceSpace('bounded-floor'); if (e.boundsGeometry?.length > 2) espacioLimite = e; } catch { /* modo estacionario: se marca a mano */ }
-}
+let sesion = null, modo = '', reloj = 0, cuadro = 0;
 function marcarZona(aviso) {
   cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; guiarFoto(false); rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
-  devolver(); zona.viendo = modo === 'immersive-ar'; zona.empezar(aviso); pedirLimite();
+  devolver(); zona.viendo = modo === 'immersive-ar'; zona.empezar(aviso);
 }
 // ---------- Si las gafas tapan la imagen ----------
-let comienzo = 0, tapada = 0, comoTapada = '', vuelta = null, motivoFin = '', pulsado = 0, limites = null, ultimaCabeza = null;
-const aSegmento = (p, a, b) => { const x = b.x - a.x, z = b.z - a.z, k = THREE.MathUtils.clamp(((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z || 1), 0, 1); return Math.hypot(p.x - a.x - k * x, p.z - a.z - k * z); };
+let comienzo = 0, tapada = 0, comoTapada = '', vuelta = null, motivoFin = '', pulsado = 0, ultimaCabeza = null;
 function dondeEstaba() { // para saber si fue por pisar el límite
-  const c = ultimaCabeza, t = [];
-  if (c && T && zonaR && !zona.activa) { const p = T.grupo.worldToLocal(c.clone()); t.push(`en ${p.x.toFixed(1)}/${p.z.toFixed(1)} de ${zonaR.ancho.toFixed(1)}x${zonaR.fondo.toFixed(1)}`); }
-  t.push(c && limites ? `límite a ${Math.min(...limites.map((q, i) => aSegmento(c, q, limites[(i + 1) % limites.length]))).toFixed(1)} m` : 'límite desconocido'); return t.join(', ');
+  if (!ultimaCabeza || !T || !zonaR || zona.activa) return zona.activa ? `paso ${zona.fase}` : 'sin sitio';
+  const p = T.grupo.worldToLocal(ultimaCabeza.clone()); return `en ${p.x.toFixed(1)}/${p.z.toFixed(1)} de ${zonaR.ancho.toFixed(1)}x${zonaR.fondo.toFixed(1)}`;
 }
 function terminar(motivo) { const s = sesion; if (!s) return; motivoFin = motivo; cortes.push(motivo); apuntar(); s.end().catch(() => {}); }
 export const porqueFin = () => motivoFin;
+const ESPERA_MENU = 25000;
 function vigilarVuelta() { // tras un corte la imagen tiene que volver; si no, se sale solo a la página para continuar
+  if (sesion && tapada && performance.now() - tapada > ESPERA_MENU) return terminar('las gafas no devolvieron la imagen');
   if (!sesion || !vuelta || tapada) return;
   const s = (performance.now() - vuelta.t) / 1000;
   if (!vuelta.anotada && s > 3) { vuelta.anotada = true; cortes.push(`al volver: ${vuelta.n} imágenes, ${vuelta.poses} con posición`); apuntar(); }
@@ -428,7 +428,8 @@ cargarRecursos().catch(() => {}); // se adelanta para entrar sin espera
 export async function entrar(m, alSalir, seguir = false) {
   reanudar = seguir ? guardada() : null;
   prepararSonido(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
-  const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor'] });
+  const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'] });
+  escribir(lienzoMenu, texMenu, 'Juego en pausa\n\nLas gafas han abierto su menú.\n\nPara volver, pulsa una vez el botón Meta: es el pequeño y liso del mando derecho, debajo de la palanca.');
   sesion = s; modo = m; reloj = 0; fallos = []; cortes = []; miradas = []; recentrar = 0;
   comienzo = performance.now(); tapada = 0; vuelta = null; motivoFin = ''; pulsado = 0;
   s.addEventListener('visibilitychange', () => {
@@ -436,8 +437,8 @@ export async function entrar(m, alSalir, seguir = false) {
     if (s.visibilityState === 'visible') {
       if (!tapada) return;
       const d = (t - tapada) / 1000; tapada = 0; reloj = 0; cortes.pop(); cortes.push(`${comoTapada} ${d.toFixed(0)} s`);
-      vuelta = { t, n: 0, poses: 0, anotada: false }; if (d > 0.5 && T && fase && !zona.activa && fase !== 'nacer') avisar('La imagen se ha cortado: quizá has pisado el límite de tus gafas. Sigue donde estabas.');
-    } else if (!tapada) { tapada = t; vuelta = null; comoTapada = `imagen tapada (${s.visibilityState}, ${fase || 'zona'}, min ${min}, ${dondeEstaba()})`; cortes.push(comoTapada + ' y no volvió'); }
+      vuelta = { t, n: 0, poses: 0, anotada: false }; if (d > 0.5 && T && fase && !zona.activa && fase !== 'nacer') avisar(comoTapada.startsWith('menú') ? 'Se abrió el menú de las gafas. No toques el botón Meta, el liso del mando derecho.' : 'La imagen se ha cortado: quizá has pisado el límite de tus gafas. Sigue donde estabas.');
+    } else if (!tapada) { tapada = t; vuelta = null; soltarGatillo(); comoTapada = `${s.visibilityState === 'hidden' ? 'imagen tapada' : 'menú de las gafas abierto'} (${s.visibilityState}, ${fase || 'zona'}, min ${min}, ${dondeEstaba()})`; cortes.push(comoTapada + ' y no volvió'); }
     apuntar();
   });
   Object.assign(medida, { suma: 0, n: 0, peores: 0 });
@@ -485,13 +486,13 @@ function fotograma(t, marco) {
   const dt = reloj ? Math.min(0.1, (t - reloj) / 1000) : 0.014; if (reloj) { medida.suma += t - reloj; medida.n++; if (t - reloj > 20) medida.peores++; } reloj = t; cuadro++;
   const ref = renderer.xr.getReferenceSpace(), pose = marco.getViewerPose(ref), cabeza = pose ? new V().copy(pose.transform.position) : null;
   if (pose && cabeza.lengthSq() > 0.01) { const q = pose.transform.orientation; const giro = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)); vigilarOrigen(cabeza, giro, t); if (T && fase && !zona.activa) rescatar(cabeza, giro, dt); }
+  cartelMenu.visible = !!tapada && !!cabeza; if (cartelMenu.visible) { cartelMenu.position.copy(cabeza).add(new V(0, -0.05, -1.3).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation))); cartelMenu.lookAt(cabeza); }
   if (cabeza) ultimaCabeza = cabeza; if (vuelta) { vuelta.n++; if (pose) vuelta.poses++; }
   moverManos(); botones(); animar(dt);
 
   if (zona.activa) {
     if (cartelPuesto && cabeza && zona.fase === 'colocar') { const a = cartel.position.clone().sub(cabeza).setY(0), b = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0); if (b.lengthSq() > 0.1 && (a.angleTo(b) > 0.5 || a.length() < 1 || a.length() > 2.6)) cartelPuesto = false; } // el cartel sigue la mirada
     if (cabeza && !cartelPuesto && cabeza.lengthSq() > 0.01) { const d = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0).normalize(); cartel.position.copy(cabeza).addScaledVector(d, 1.8); cartel.lookAt(cabeza); cartel.visible = cartelPuesto = true; }
-    if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); const l = espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0)); limites = l.map((q) => q.clone()); if (zona.viendo) zona.poli = l; else zona.conLimite(l); espacioLimite = null; } }
     zona.cada(buena(), cabeza && cabeza.lengthSq() > 0.01 ? { p: cabeza, d: new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)) } : null);
     rayo.visible = zona.cursor.visible; if (rayo.visible) rayo.geometry.setFromPoints([buena().posicion, zona.cursor.position]);
   } else if (T && fase) {

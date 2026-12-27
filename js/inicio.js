@@ -22,7 +22,7 @@ $('sinver').onclick = () => empezar(veHabitacion ? 'immersive-vr' : 'immersive-a
 async function empezar(m, seguir = false) {
   decir('Entrando…');
   try {
-    await entrar(m, () => { document.getElementById('ayuda')?.remove(); decir(porqueFin() ? 'La imagen se cortó y te he sacado. Pulsa «Continuar donde lo dejé»: no has perdido nada.' : medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.'); ofrecer(); }, seguir);
+    await entrar(m, () => { document.getElementById('ayuda')?.remove(); decir(porqueFin() ? `La imagen se cortó y te he sacado. ${guardada() ? 'Pulsa «Continuar donde lo dejé»: no has perdido nada.' : 'Vuelve a entrar.'}` : medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.'); ofrecer(); }, seguir);
     decir('');
   } catch (e) {
     if (m === 'immersive-ar') { $('sinver').hidden = false; if (veHabitacion) $('sinver').textContent = 'Entrar sin ver la habitación'; return decir(`No se ha podido mostrar tu habitación (${e.name}). ${veHabitacion ? e.message : porque()}`); }
