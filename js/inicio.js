@@ -1,6 +1,6 @@
 // Pantalla inicial: opciones y entrada en la sesión.
 import * as THREE from 'three';
-import { entrar, opciones, medida, porqueFin, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
+import { entrar, opciones, medida, preparar, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
 import { cargarRecursos, logoApilado } from './taller.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
@@ -23,7 +23,6 @@ async function empezar(seguir = false) {
 }
 function fin() { // al volver a la página
   document.getElementById('ayuda')?.remove(); ofrecer();
-  if (porqueFin()) return decir(`La imagen se cortó y te he sacado. ${guardada() ? 'Pulsa «Continuar donde lo dejé»: no has perdido nada.' : 'Vuelve a entrar.'}`);
   decir(medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.');
 }
 $('entrar').onclick = () => empezar();
@@ -42,7 +41,12 @@ $('csv').onclick = () => {
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'rodi_partidas.csv' }); a.click(); URL.revokeObjectURL(a.href);
 };
 localStorage.removeItem('rodi.zona'); // de la versión anterior
-window.webLista = true; decir(''); ofrecer(); mirarGafas();
+window.webLista = true; const aviso = sessionStorage.getItem('rodi.aviso'); sessionStorage.removeItem('rodi.aviso');
+decir('Preparando el taller…');
+setTimeout(() => preparar().catch(() => {}).finally(() => { // deja que se pinte la página antes del trabajo gordo
+  decir(aviso === 'sesión anterior' ? 'Había una partida atascada y la he cerrado. Ya puedes entrar.' : aviso ? `La imagen se cortó y te he sacado. ${guardada() ? 'Pulsa «Continuar donde lo dejé»: no has perdido nada.' : 'Ya puedes volver a entrar.'}` : '');
+  ofrecer(); mirarGafas();
+}), 60);
 const caja = localStorage.getItem(CLAVE_CAJA); // solo queda si la última partida no acabó bien
-if (caja) { const c = JSON.parse(caja); $('caja').hidden = false; $('caja').textContent = `${c.cerrada ? 'En la última partida hubo algún corte' : `La última partida se cortó a las ${c.hora}, en «${c.sitio}»`}. Mándame esto: ${c.sitio} · ${c.fps} fps · ${c.geo}/${c.tex} · ${c.mem} MB${c.cortes?.length ? ' · ' + c.cortes.join(', ') : ''}${c.fallos.length ? ' · ' + c.fallos.join(' | ') : ''}`; } // se queda a la vista hasta la siguiente partida
+if (caja) { const c = JSON.parse(caja); $('caja').hidden = false; $('caja').textContent = `${c.cerrada ? 'En la última partida hubo algún corte' : `La última partida se cortó a las ${c.hora}, en «${c.sitio}»`}. Mándame esto: ${c.sitio} · ${c.fps} fps · ${c.geo}/${c.tex} · ${c.mem} MB${c.cortes?.length ? ' · ' + c.cortes.join(', ') : ''}${c.hz ? ` · ${Math.round(c.hz)} Hz` : ''}${c.parones?.length ? ' · parones: ' + c.parones.join(', ') : ''}${c.fallos.length ? ' · ' + c.fallos.join(' | ') : ''}`; } // se queda a la vista hasta la siguiente partida
 cargarRecursos().then(() => { const c = $('logo'); c.width = 1240; c.height = 630; logoApilado(c.getContext('2d'), 0, 0, 188, '#64666c', '#ffffff'); }).catch(() => {});

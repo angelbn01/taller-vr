@@ -39,7 +39,7 @@ function lienzo(w, h, dibujar) {
 }
 let texSombra;
 function sombra(w, d) { // sombra precalculada
-  texSombra ??= lienzo(64, 64, (x) => { const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); });
+  texSombra ??= lienzo(64, 64, (x) => { const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }); texSombra.userData.comun = true;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: texSombra, transparent: true, depthWrite: false }));
   m.position.y = 0.004; return m;
 }
@@ -273,6 +273,22 @@ export function guante(derecha, material) { // dos posturas: mano abierta y agar
 }
 
 // ---------- Montaje ----------
+const tuercasEnSitio = (r) => { for (const t of r.tuercas) t.userData.casa = t.position.clone(); };
+export function situarTaller(T, zona) { T.grupo.position.copy(zona.a).addScaledVector(zona.u, zona.ancho / 2); T.grupo.rotation.set(0, Math.atan2(zona.n.x, zona.n.z), 0); }
+export function frenoDe(T, mm) { // un freno por grosor de pastilla, ya fabricado
+  if (!T.frenos[mm]) { T.frenos[mm] = freno(mm); T.frenos[mm].grupo.visible = false; T.buje.add(T.frenos[mm].grupo); }
+  return T.frenos[mm];
+}
+// Deja el taller como nuevo sin fabricar ni borrar nada: en las gafas, hacerlo en plena partida provoca parones.
+export function renovarTaller(T, caso) {
+  const suelto = (o, padre) => { padre.add(o); o.position.set(0, 0, 0); o.quaternion.identity(); };
+  suelto(T.rueda.grupo, T.buje); T.rueda.resto.material.emissive.set('#000'); T.aro.visible = false;
+  T.rueda.tuercas.forEach((t) => { t.visible = true; t.position.copy(t.userData.casa); t.rotation.set(0, 0, 0); t.material.emissive.set('#000'); });
+  T.rueda.puntos.forEach((p) => { p.material.color.set(C.interfaz); });
+  for (const o of Object.values(T.cosas)) { suelto(o.grupo, o.casa); if (!o.tipo) o.malla.material.emissive.set('#000'); o.pantalla?.pon('-- mm'); }
+  T.freno = frenoDe(T, caso.pastilla); for (const f of Object.values(T.frenos)) f.grupo.visible = f === T.freno;
+}
+
 export function crearTaller(zona, caso) {
   const g = new THREE.Group(), w = zona.ancho, d = zona.fondo;
   g.position.copy(zona.a).addScaledVector(zona.u, w / 2); g.rotation.y = Math.atan2(zona.n.x, zona.n.z);
@@ -305,7 +321,8 @@ export function crearTaller(zona, caso) {
 
   const m = marta(); m.position.set(3.7, 0, 1.55); m.rotation.y = -Math.PI / 2 - 0.25; g.add(m);
 
-  return { grupo: g, sala, coche: c, columnas: xc, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, aro, cosas, marta: m, ELEVADO };
+  tuercasEnSitio(r);
+  return { grupo: g, ancho: w, fondo: d, frenos: { [caso.pastilla]: f }, sala, coche: c, columnas: xc, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, aro, cosas, marta: m, ELEVADO };
 }
 
 // Rejilla amarilla que aparece al acercarse al borde de la zona.

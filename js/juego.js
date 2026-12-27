@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COLORES as C } from './config.js';
 import { CASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla } from './contenido.js';
 import { Zona } from './zona.js';
-import { cargarRecursos, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
+import { cargarRecursos, situarTaller, renovarTaller, frenoDe, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
 import { Tablet } from './tablet.js';
 import { prepararSonido, hablar, callar, sonido } from './sonido.js';
 
@@ -107,7 +107,7 @@ function elegirCaso() {
   if (u !== null) do i = Math.floor(Math.random() * CASOS.length); while (i === Number(u) && CASOS.length > 1);
   localStorage.setItem('rodi.ultimoCaso', i); return i;
 }
-function liberar(g) { g.traverse((o) => { if (!o.geometry?.userData.comun) o.geometry?.dispose(); if (o.material && !o.material.userData.comun) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
+function liberar(g) { g.traverse((o) => { if (!o.geometry?.userData.comun) o.geometry?.dispose(); if (o.material && !o.material.userData.comun && !o.material.map?.userData.comun) o.material.map?.dispose(); }); /* el material no se borra: así la gráfica conserva su programa y no hay que prepararlo otra vez */ g.removeFromParent(); }
 
 function montar(r, suelo) {
   zonaR = r; sueloY = suelo; cartel.visible = false;
@@ -131,29 +131,45 @@ function restaurar(g) { // deja el taller como estaba al empezar esa fase
   for (const [que, id] of Object.entries(partida.etiquetas)) ponerEtiqueta(que, id);
 }
 function rehacer() { // vuelve a crear el taller sin perder la partida
-  guardar(); reanudar = guardada(); nuevaPartida(caso);
+  guardar(); reanudar = guardada(); rehecho = true; nuevaPartida(caso);
 }
-let alNacer = 'orden';
+let alNacer = 'orden', pegadas = [], rehecho = false;
+function quitarEtiquetas() { for (const e of pegadas) liberar(e.grupo); pegadas = []; }
+function fabricar(z) { // solo se fabrica si cambia el tamaño de la zona
+  if (T && !rehecho && Math.abs(T.ancho - z.ancho) < 0.01 && Math.abs(T.fondo - z.fondo) < 0.01) return;
+  if (T) liberar(T.grupo); rehecho = false;
+  T = crearTaller(z, CASOS[0]); for (const c of CASOS) frenoDe(T, c.pastilla); escena.add(T.grupo); ponerRejilla(z);
+}
+// Se hace en la página, antes de entrar: fabrica el taller y lo dibuja entero una vez, escondido, para que la gráfica lo tenga todo listo.
+let listo = null;
+export const preparar = () => (listo ??= (async () => {
+  await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
+  const L = Number(localStorage.getItem('rodi.lado')) || 1.8; fabricar({ a: new V(-L / 2, 0, 0), u: new V(1, 0, 0), n: new V(0, 0, 1), ancho: L, fondo: L, tipo: L < 1.5 ? 'estático' : L <= 2 ? 'compacta' : 'normal' });
+  const mano = guante(true), eti = etiqueta('rojo'); escena.add(mano, eti.grupo); await 0; rotular(' '); tablet.dibujar();
+  const antes = []; escena.traverse((o) => { antes.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+  const ojo = new THREE.WebGLRenderTarget(64, 64); ojo.isXRRenderTarget = true; ojo.texture.colorSpace = renderer.outputColorSpace; // se comporta como la imagen de las gafas
+  const xr = renderer.xr.enabled; renderer.xr.enabled = false;
+  try { renderer.setRenderTarget(ojo); renderer.render(escena, camara); for (const f of ['neumatico', 'pastilla']) tablet.disparar(renderer, escena, f); tablet.verCamara(renderer, escena); tablet.congelar(null); renderer.setRenderTarget(ojo); renderer.render(escena, camara); renderer.getContext().finish(); } finally { renderer.setRenderTarget(null); renderer.xr.enabled = xr; }
+  for (const [o, v, f] of antes) { o.visible = v; o.frustumCulled = f; }
+  ojo.dispose(); mano.removeFromParent(); liberar(eti.grupo); T.grupo.visible = false;
+})().catch((e) => { listo = null; throw e; }));
 function nuevaPartida(mismo) {
-  if (T) { devolver(); anims = []; liberar(T.grupo); }
+  devolver(); anims = []; brillos = []; senalado = null; quitarEtiquetas();
   const g = reanudar; reanudar = null; if (g) mismo = CASOS[g.caso];
   const i = mismo ? CASOS.indexOf(mismo) : elegirCaso(); caso = CASOS[i]; anims = [];
-  T = crearTaller(zonaR, caso); T.grupo.position.y = sueloY; escena.add(T.grupo); ponerRejilla();
+  fabricar(zonaR); renovarTaller(T, caso); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true;
   partida = { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), caso: i + 1, examen: opciones.examen, inicio: performance.now(), medidas: {}, pastilla: null, fotos: { neumatico: 0, pastilla: 0 }, fallosUrgencia: { neumatico: 0, pastilla: 0 }, etiquetas: {}, fallosHerramienta: 0 };
   Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, aviso: null });
   T.rueda.puntos.forEach((p) => { p.visible = false; }); T.freno.anillo.visible = false;
   alNacer = g ? g.fase : 'orden'; if (g) restaurar(g);
-  renderer.compile(escena, camara); // evita el tirón de la primera vez que aparece cada cosa
   nacer = 0; fase = 'nacer'; tablet.grupo.visible = false; nacimiento(0);
 }
-function ponerRejilla() {
+function ponerRejilla(zonaR) {
   rejilla = crearRejilla(zonaR.ancho, zonaR.fondo); T.grupo.add(rejilla);
   const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([x, z]) => new V((x * zonaR.ancho) / 2, 0.006, z * zonaR.fondo))), new THREE.LineBasicMaterial({ color: C.amarillo })); rejilla.add(l);
 }
 function recolocar() {
-  const nuevo = crearTaller(zonaR, caso);
-  T.grupo.position.copy(nuevo.grupo.position).setY(sueloY); T.grupo.rotation.copy(nuevo.grupo.rotation); T.carro.position.copy(nuevo.carro.position); T.soporte.position.copy(nuevo.soporte.position);
-  liberar(nuevo.grupo); liberar(rejilla); ponerRejilla(); T.grupo.visible = true; previo.visible = false; tablet.grupo.visible = fase !== 'nacer';
+  situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true; previo.visible = false; tablet.grupo.visible = fase !== 'nacer';
 }
 // El taller nace: suelo y paredes, y el coche sube en el elevador.
 function nacimiento(t) {
@@ -235,7 +251,7 @@ function pegar(que) {
   hablar('urgencia_bien'); if (partida.etiquetas.neumatico && partida.etiquetas.pastilla) ir('presupuesto', true);
 }
 function ponerEtiqueta(que, id) { // se queda pegada donde se ve bien
-  const e = etiqueta(id);
+  const e = etiqueta(id); pegadas.push(e);
   if (que === 'pastilla') { e.grupo.position.set(0.1, 0.035, 0.066); e.grupo.rotation.z = 0.35 - Math.PI; T.freno.pinza.add(e.grupo); } else { e.grupo.position.set(0, 0, 0.108); e.grupo.scale.setScalar(1.6); T.rueda.grupo.add(e.grupo); }
 }
 
@@ -408,11 +424,15 @@ function dondeEstaba() { // para saber si fue por pisar el límite
   if (!ultimaCabeza || !T || !zonaR || zona.activa) return zona.activa ? `paso ${zona.fase}` : 'sin sitio';
   const p = T.grupo.worldToLocal(ultimaCabeza.clone()); return `en ${p.x.toFixed(1)}/${p.z.toFixed(1)} de ${zonaR.ancho.toFixed(1)}x${zonaR.fondo.toFixed(1)}`;
 }
-function terminar(motivo) { const s = sesion; if (!s) return; motivoFin = motivo; cortes.push(motivo); apuntar(); s.end().catch(() => {}); }
-export const porqueFin = () => motivoFin;
+function terminar(motivo) { // salida de emergencia: tras un corte las gafas no dejan volver a entrar hasta recargar la página
+  const s = sesion; if (!s || motivoFin) return; motivoFin = motivo; cortes.push(motivo); apuntar(); sessionStorage.setItem('rodi.aviso', motivo);
+  const recargar = () => location.reload(); s.end().catch(() => {}).then(() => setTimeout(recargar, 200)); setTimeout(recargar, 1500);
+}
+let quieto = 0, ultimoCuadro = 0, parones = []; // quieto: medios segundos sin recibir ninguna imagen
 const ESPERA_MENU = 25000;
 function vigilarVuelta() { // tras un corte la imagen tiene que volver; si no, se sale solo a la página para continuar
   if (sesion && tapada && performance.now() - tapada > ESPERA_MENU) return terminar('las gafas no devolvieron la imagen');
+  if (sesion && medida.n && sesion.visibilityState !== 'hidden' && ++quieto >= (tapada ? 20 : 8)) return terminar('la imagen se congeló');
   if (!sesion || !vuelta || tapada) return;
   const s = (performance.now() - vuelta.t) / 1000;
   if (!vuelta.anotada && s > 3) { vuelta.anotada = true; cortes.push(`al volver: ${vuelta.n} imágenes, ${vuelta.poses} con posición`); apuntar(); }
@@ -423,16 +443,13 @@ function vigilarVuelta() { // tras un corte la imagen tiene que volver; si no, s
 setInterval(vigilarVuelta, 500);
 const mantiene = (si) => { if (si) { vigilarVuelta(); pulsado = performance.now(); } else { vigilarVuelta(); pulsado = 0; } };
 export const medida = { suma: 0, n: 0, peores: 0 };
-cargarRecursos().catch(() => {}); // se adelanta para entrar sin espera
 export async function entrar(alSalir, seguir = false) {
-  if (sesion) { // quedó una abierta en segundo plano: se cierra antes de abrir otra
-    const s = sesion; motivoFin = 'sesión anterior'; await Promise.race([s.end().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]); if (sesion) { location.reload(); return new Promise(() => {}); }
-  }
+  if (sesion) { terminar('sesión anterior'); return new Promise(() => {}); } // quedó una atascada: se cierra y la página se recarga limpia
   reanudar = seguir ? guardada() : null;
-  prepararSonido(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
+  prepararSonido(); await preparar();
   const s = await navigator.xr.requestSession('immersive-vr', { requiredFeatures: ['local-floor'] });
   escribir(lienzoMenu, texMenu, 'Juego en pausa\n\nLas gafas han tapado el juego.\n\nEspera un momento. Si no vuelve solo, te saco a la página y podrás continuar donde estabas.');
-  sesion = s; ultimaCabeza = null; reloj = 0; fallos = []; cortes = []; miradas = []; recentrar = 0;
+  sesion = s; ultimaCabeza = null; reloj = 0; fallos = []; cortes = []; parones = []; quieto = 0; miradas = []; recentrar = 0;
   comienzo = performance.now(); tapada = 0; vuelta = null; motivoFin = ''; pulsado = 0;
   s.addEventListener('visibilitychange', () => {
     const t = performance.now(), min = ((t - comienzo) / 60000).toFixed(1);
@@ -440,11 +457,11 @@ export async function entrar(alSalir, seguir = false) {
       if (!tapada) return;
       const d = (t - tapada) / 1000; tapada = 0; reloj = 0; cortes.pop(); cortes.push(`${comoTapada} ${d.toFixed(0)} s`);
       vuelta = { t, n: 0, poses: 0, anotada: false }; if (d > 0.5 && T && fase && !zona.activa && fase !== 'nacer') avisar('La imagen se ha cortado un momento. Sigue donde estabas.');
-    } else if (!tapada) { tapada = t; vuelta = null; soltarGatillo(); comoTapada = `${s.visibilityState === 'hidden' ? 'imagen tapada' : 'juego tapado por las gafas'} (${s.visibilityState}, ${fase || 'zona'}, min ${min}, ${dondeEstaba()})`; cortes.push(comoTapada + ' y no volvió'); }
+    } else if (!tapada) { tapada = t; vuelta = null; soltarGatillo(); comoTapada = `${s.visibilityState === 'hidden' ? 'imagen tapada' : 'juego tapado por las gafas'} (${s.visibilityState}, ${fase || 'zona'}, min ${min}, última imagen hace ${((t - ultimoCuadro) / 1000).toFixed(1)} s, ${dondeEstaba()})`; cortes.push(comoTapada + ' y no volvió'); }
     apuntar();
   });
   Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); devolver(); anims = []; if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); devolver(); anims = []; if (T) T.grupo.visible = false; fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
   // Vía de imagen clásica, la misma que se prueba en el simulador. La nueva (projection layer) es la sospechosa de que la vista quede vacía tras un corte; sin confirmar.
   try { delete XRWebGLBinding.prototype.createProjectionLayer; } catch { /* no existe */ }
   await renderer.xr.setSession(s);
@@ -465,7 +482,7 @@ function botones() {
 export const CLAVE_CAJA = 'rodi.caja'; let fallos = [], cortes = [], ultimoApunte = 0, sinPintar = 0;
 function apuntar() {
   ultimoApunte = performance.now(); const m = renderer.info.memory;
-  try { localStorage.setItem(CLAVE_CAJA, JSON.stringify({ hora: new Date().toLocaleTimeString('es-ES'), sitio: zona.activa ? `zona ${zona.fase}` : fase, fps: medida.suma ? Math.round((1000 * medida.n) / medida.suma) : 0, geo: m.geometries, tex: m.textures, mem: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), fallos: fallos.slice(-3), cortes: cortes.slice(-8), cerrada: !sesion })); } catch { /* sin sitio */ }
+  try { localStorage.setItem(CLAVE_CAJA, JSON.stringify({ hora: new Date().toLocaleTimeString('es-ES'), sitio: zona.activa ? `zona ${zona.fase}` : fase, fps: medida.suma ? Math.round((1000 * medida.n) / medida.suma) : 0, geo: m.geometries, tex: m.textures, mem: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), fallos: fallos.slice(-3), cortes: cortes.slice(-8), parones: parones.slice(-6), hz: sesion?.frameRate || 0, cerrada: !sesion })); } catch { /* sin sitio */ }
 }
 function anotarFallo(e) { const t = `${e?.message || e} ${(e?.stack || '').split('\n')[1] || ''}`.slice(0, 200); if (fallos.at(-1) !== t) { fallos.push(t); console.error(e); apuntar(); } }
 addEventListener('error', (e) => { if (sesion) anotarFallo(e.error || e.message); });
@@ -474,6 +491,7 @@ renderer.domElement.addEventListener('webglcontextlost', () => { const s = sesio
 
 renderer.setAnimationLoop((t, marco) => {
   if (!sesion || !marco) return;
+  const ahora = performance.now(), hueco = ahora - ultimoCuadro; if (medida.n && !tapada && hueco > 300) parones.push(`${(hueco / 1000).toFixed(1)} s en ${fase || 'zona'}`); ultimoCuadro = ahora; quieto = 0;
   try { fotograma(t, marco); } catch (e) { anotarFallo(e); } // un fallo suelto no congela la imagen
   if (performance.now() - ultimoApunte > 2500) apuntar();
   try { renderer.render(escena, camara); sinPintar = 0; } catch (e) {
