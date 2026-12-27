@@ -9,7 +9,7 @@ import { COLORES } from './config.js';
 const V = THREE.Vector3;
 const linea = new THREE.MeshBasicMaterial({ color: COLORES.amarillo });
 const PASOS_MANO = [
-  'Apoya el mando en el suelo y pulsa el gatillo.',
+  'Primero, el suelo\nAgáchate, apoya el mando en el suelo y aprieta el gatillo (dedo índice). Así el taller sale a tu altura.',
   'Punto 1 de 3\nApunta al suelo, a una esquina del lado donde quieres el coche, y aprieta el gatillo (dedo índice).',
   'Punto 2 de 3\nMarca la otra esquina de ese mismo lado.',
   'Punto 3 de 3\nMarca detrás de ti, hasta donde puedas moverte sin chocar.',
@@ -98,7 +98,8 @@ export class Zona {
     if (n !== this.lado) { this.lado = n; this.r = null; this.rotularLado(); }
   }
 
-  mover(punto, dir) { // las gafas han cambiado su origen: lo marcado sigue donde estaba
+  mover(punto, dir, dy = 0) {
+    this.suelo += dy; this.alto = 0; // las gafas han cambiado su origen: lo marcado sigue donde estaba
     for (const p of this.puntos || []) punto(p); this.bolas.forEach((b, i) => { if (this.puntos?.[i]) b.position.copy(this.puntos[i]); });
     if (this.r && !this.puntos?.includes(this.r.a)) punto(this.r.a); if (this.r) { dir(this.r.u); dir(this.r.n); }
     for (const l of [this.esquinas, this.poli]) for (const p of l || []) punto(p);
@@ -106,7 +107,7 @@ export class Zona {
   }
   aMano(aviso = '') {
     this.fase = 0; this.puntos = []; this.limpiar(); this.borrarBolas();
-    if (this.viendo) this.fase = 1;
+    this.alto = 0;
     this.decir((aviso ? aviso + '\n\n' : '') + PASOS_MANO[this.fase]);
   }
   borrarBolas() { for (const b of this.bolas) b.visible = false; }
@@ -159,7 +160,7 @@ export class Zona {
   }
 
   cada(mano, cabeza) {
-    if (this.viendo && mano && mano.posicion.y - 0.03 < this.suelo - 0.02) this.suelo = mano.posicion.y - 0.03; // el mando toca el suelo de verdad
+    if (cabeza) this.alto = Math.max(this.alto || 0, cabeza.p.y); // altura de pie, antes de agacharse
     if (this.fase === 'colocar') {
       this.cursor.visible = false; if (!cabeza) return;
       const n = cabeza.d.clone().setY(0); if (n.lengthSq() < 0.05) return; // mirando recto al suelo: se queda como estaba
@@ -191,6 +192,7 @@ export class Zona {
       return this.comprobar();
     }
     if (this.fase === 'confirmar') { this.activa = false; this.grupo.visible = false; return this.alConfirmar(this.r, this.suelo); }
+    if (this.fase === 0 && this.alto && this.alto - mano.posicion.y < 1) return this.decir('El mando está demasiado alto.\n\n' + PASOS_MANO[0]); // gatillo apretado sin querer
     if (this.fase === 0) { this.suelo = mano.posicion.y - 0.03; this.fase = 1; return this.decir(PASOS_MANO[1]); }
     const p = this.enSuelo(mano); if (!p) return;
     if (this.fase === 2 && p.distanceTo(this.puntos[0]) < 0.8) return this.decir('Deja al menos 80 cm entre las dos esquinas.\n\n' + PASOS_MANO[2]);

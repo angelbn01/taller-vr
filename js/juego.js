@@ -340,14 +340,14 @@ let miradas = [], recentrar = 0; const EJEY = new V(0, 1, 0);
 function vigilarOrigen(cabeza, giro, t) {
   const antes = miradas.at(-1); miradas.push({ p: cabeza.clone(), g: giro, t }); if (miradas.length > 12) miradas.shift();
   if (!recentrar || !antes) return;
-  const salto = (a, b) => a.p.distanceTo(b.p) > 0.15 || Math.abs(Math.atan2(Math.sin(b.g - a.g), Math.cos(b.g - a.g))) > 0.2;
+  const salto = (a, b) => a.p.distanceTo(b.p) > 0.15 || Math.abs(a.p.y - b.p.y) > 0.05 || Math.abs(Math.atan2(Math.sin(b.g - a.g), Math.cos(b.g - a.g))) > 0.2;
   let i = miradas.findLastIndex((m, k) => k && salto(miradas[k - 1], m)); // el salto puede llegar unos fotogramas antes o después del aviso
   if (i < 1) { if (--recentrar === 0) miradas = []; return; }
-  const a = miradas[i - 1], b = miradas[i], g = b.g - a.g; recentrar = 0; miradas = miradas.slice(i);
-  const punto2 = (p) => { const y = p.y; p.sub(a.p).applyAxisAngle(EJEY, g).add(b.p); p.y = y; return p; }, dir = (d) => d.applyAxisAngle(EJEY, g);
-  if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
+  const a = miradas[i - 1], b = miradas[i], g = b.g - a.g, dy = b.p.y - a.p.y; recentrar = 0; miradas = miradas.slice(i);
+  const punto2 = (p) => { const y = p.y; p.sub(a.p).applyAxisAngle(EJEY, g).add(b.p); p.y = y + dy; return p; }, dir = (d) => d.applyAxisAngle(EJEY, g);
+  sueloY += dy; if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
   if (zonaR && !zona.activa) { punto2(zonaR.a); dir(zonaR.u); dir(zonaR.n); }
-  if (zona.activa) { zona.mover(punto2, dir); cartelPuesto = false; }
+  if (zona.activa) { zona.mover(punto2, dir, dy); cartelPuesto = false; }
 }
 
 // ---------- Zona y sesión ----------
