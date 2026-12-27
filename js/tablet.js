@@ -174,16 +174,11 @@ export class Tablet {
     const r = new THREE.Raycaster(objetivo.clone().addScaledVector(hacia, 0.012), hacia, 0, d - 0.03);
     return r.intersectObjects(obstaculos, true).some((i) => i.object.visible) ? 'tapado' : null;
   }
-  silueta() { // tablet transparente que marca desde dónde se hace la foto
-    const g = new THREE.Group(), geo = new THREE.BoxGeometry(ANCHO + 0.022, ALTO + 0.022, 0.012);
-    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: C.interfaz, transparent: true, opacity: 0.16, depthWrite: false })), new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: C.interfaz })));
-    return g;
-  }
   verCamara(renderer, escena) { this._render(renderer, escena, this.vista); }
   disparar(renderer, escena, id) { this.fotos[id] ??= new THREE.WebGLRenderTarget(512, 330); this._render(renderer, escena, this.fotos[id]); }
   congelar(id) { this.visor.material.map = id ? this.fotos[id].texture : this.vista.texture; }
   _render(renderer, escena, destino) {
-    const xr = renderer.xr.enabled, antes = renderer.getRenderTarget(); renderer.xr.enabled = false; this.grupo.visible = false; const sil = this.fuera?.visible; if (this.fuera) this.fuera.visible = false;
-    try { renderer.setRenderTarget(destino); renderer.clear(); renderer.render(escena, this.camara); } finally { renderer.setRenderTarget(antes); renderer.xr.enabled = xr; this.grupo.visible = true; if (this.fuera) this.fuera.visible = sil; }
+    const xr = renderer.xr.enabled, antes = renderer.getRenderTarget(); renderer.xr.enabled = false; this.grupo.visible = false;
+    try { renderer.setRenderTarget(destino); renderer.clear(); renderer.render(escena, this.camara); } finally { renderer.setRenderTarget(antes); renderer.xr.enabled = xr; this.grupo.visible = true; }
   }
 }

@@ -69,11 +69,11 @@ export const VOZ = {
 export const INSTRUCCIONES = {
   orden: 'Lee la orden. Apunta al botón y aprieta el gatillo.',
   medir: 'Apunta al medidor del carro y aprieta el gatillo. Después, apoya la punta en cada círculo.',
-  foto_neumatico: 'Lleva la tablet a la silueta amarilla. Cuando el marco se ponga verde, pulsa un gatillo.',
+  foto_neumatico: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, aprieta el gatillo.',
   tornillos: 'Apunta a la pistola y aprieta el gatillo. Después, toca cada tornillo: gira sola.',
   rueda: 'Apunta a la rueda y aprieta el gatillo. Llévala al aro amarillo: se coloca sola.',
   pastilla: 'Apunta a la galga y aprieta el gatillo. Después, apoya la punta en el círculo.',
-  foto_pastilla: 'Lleva la tablet a la silueta amarilla. Cuando el marco se ponga verde, pulsa un gatillo.',
+  foto_pastilla: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, aprieta el gatillo.',
   urgencia: 'Coge una etiqueta con el gatillo. Apunta a la rueda y aprieta otra vez. Repite con la pastilla.',
   presupuesto: 'Apunta a un trabajo y aprieta el gatillo para añadirlo o quitarlo.',
 };

@@ -5,7 +5,7 @@ import { cargarRecursos, logoApilado } from './taller.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
 const $ = (id) => document.getElementById(id), decir = (t) => { $('estado').textContent = t; };
-for (const k of ['zurdo', 'examen']) { $(k).checked = opciones[k] = localStorage.getItem('rodi.' + k) === '1'; $(k).onchange = () => { opciones[k] = $(k).checked; localStorage.setItem('rodi.' + k, opciones[k] ? '1' : '0'); }; }
+for (const k of ['zurdo', 'examen', 'habitacion']) { $(k).checked = opciones[k] = (localStorage.getItem('rodi.' + k) ?? (k === 'habitacion' ? '1' : '0')) === '1'; $(k).onchange = () => { opciones[k] = $(k).checked; localStorage.setItem('rodi.' + k, opciones[k] ? '1' : '0'); }; }
 const admite = async (m) => { try { return !!(await navigator.xr?.isSessionSupported(m)); } catch { return false; } };
 
 async function mirarGafas() {

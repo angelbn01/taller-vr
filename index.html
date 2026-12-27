@@ -22,7 +22,7 @@ button.sec{background:#fff;font-size:17px;padding:13px 18px;border:1px solid #b4
 a{color:#1e1f22}
 #ayuda{position:fixed;inset:auto 0 0 0;z-index:9999;background:#1e1f22;color:#fff;padding:8px 14px;font-size:14px;text-align:center}
 </style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=70470924","./js/config.js":"./js/config.js?v=70470924","./js/contenido.js":"./js/contenido.js?v=70470924","./js/fase0.js":"./js/fase0.js?v=70470924","./js/ia.js":"./js/ia.js?v=70470924","./js/inicio.js":"./js/inicio.js?v=70470924","./js/juego.js":"./js/juego.js?v=70470924","./js/ordenador.js":"./js/ordenador.js?v=70470924","./js/sonido.js":"./js/sonido.js?v=70470924","./js/tablet.js":"./js/tablet.js?v=70470924","./js/taller.js":"./js/taller.js?v=70470924","./js/zona.js":"./js/zona.js?v=70470924"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=c085ddbc","./js/config.js":"./js/config.js?v=c085ddbc","./js/contenido.js":"./js/contenido.js?v=c085ddbc","./js/fase0.js":"./js/fase0.js?v=c085ddbc","./js/ia.js":"./js/ia.js?v=c085ddbc","./js/inicio.js":"./js/inicio.js?v=c085ddbc","./js/juego.js":"./js/juego.js?v=c085ddbc","./js/ordenador.js":"./js/ordenador.js?v=c085ddbc","./js/sonido.js":"./js/sonido.js?v=c085ddbc","./js/tablet.js":"./js/tablet.js?v=c085ddbc","./js/taller.js":"./js/taller.js?v=c085ddbc","./js/zona.js":"./js/zona.js?v=c085ddbc"}}</script>
 </head>
 <body>
 <header><canvas id="logo" role="img" aria-label="Rodi Motor Services"></canvas></header>
@@ -33,13 +33,14 @@ a{color:#1e1f22}
 <p id="estado" role="status"></p><p id="caja" hidden></p>
 <label><input type="checkbox" id="zurdo"> Soy zurdo: la tablet en la mano derecha</label>
 <label><input type="checkbox" id="examen"> Modo examen: sin ayudas</label>
+<label><input type="checkbox" id="habitacion"> Ver mi sala en blanco y negro al marcar la zona</label>
 <h2>Solo necesitas un botón: el gatillo</h2>
 <p>Está bajo tu dedo índice. <b>Apunta a algo y aprieta</b>: sirve para coger, pulsar, pegar y hacer fotos. Las herramientas funcionan solas al tocar la pieza y vuelven solas al carro.</p>
 <h2>Cómo se empieza</h2>
 <ol><li>Ponte de pie en el centro de tu espacio libre y pulsa <b>Entrar en el taller</b>.</li>
 <li>Apoya el mando en el suelo, con los botones hacia arriba, y aprieta el gatillo.</li>
-<li>Levántate, mira hacia donde quieres el coche y aprieta el gatillo otra vez.</li></ol>
-<p>No verás tu habitación: deja libres unos 2 × 2 metros y ten puesto el límite de seguridad de las gafas, que te avisa si te acercas al borde. Si la imagen se corta, abre esta página y pulsa Continuar.</p>
+<li>Levántate y marca tres puntos en el suelo, apuntando y apretando el gatillo: las dos esquinas del lado donde quieres el coche y un punto detrás de ti.</li></ol>
+<p>Mientras marcas la zona ves tu sala. Después el taller lo tapa todo. Si te acercas al borde sale una rejilla amarilla, y si te sales vuelves a ver tu sala. Marca solo suelo libre: al menos 1 × 1 metro, mejor 2 × 2.</p>
 <h2>Otras opciones</h2>
 <button id="ordenador" class="sec">Probar en el ordenador</button><button id="csv" class="sec">Descargar resultados</button>
 <p><a href="fase0.html">Pruebas técnicas y conexión con OpenRouter</a></p>
@@ -49,5 +50,5 @@ a{color:#1e1f22}
 { const b = document.getElementById('entrar'), otra = () => { if (!window.webLista) { b.textContent = 'Volver a cargar'; document.getElementById('estado').textContent = 'La web no se ha cargado bien. Pulsa el botón para cargarla otra vez.'; } };
 b.onclick = () => location.replace(location.pathname + '?r=' + Date.now()); addEventListener('error', otra, true); setTimeout(otra, 15000); }
 </script>
-<script type="module" src="js/inicio.js?v=70470924"></script>
+<script type="module" src="js/inicio.js?v=c085ddbc"></script>
 </body></html>

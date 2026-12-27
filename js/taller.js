@@ -27,7 +27,7 @@ class Mezcla {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.n, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
-    return new THREE.Mesh(g, lambert('#ffffff', { vertexColors: true, ...extra }));
+    return new THREE.Mesh(g, brillante(extra));
   }
 }
 
@@ -44,36 +44,72 @@ function sombra(w, d) { // sombra precalculada
   m.position.y = 0.004; return m;
 }
 
-// ---------- Edificio ----------
-function edificio(zona) {
-  const g = new THREE.Group(), x0 = -5, x1 = 6, z0 = -4.6, z1 = Math.max(4.6, zona.fondo + 1.6), h = 4.2, w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
-  const suelo = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), lambert(C.grisOscuro)); suelo.position.set(cx, 0, cz);
-  const m = new Mezcla();
-  const pared = (sx, sz, x, z) => {
-    const franja = (y, alto, color, dentro = 0) => m.add(caja(sx + (sx > sz ? 0 : dentro), alto, sz + (sx > sz ? dentro : 0)), color, x, y, z);
-    franja(h / 2, h, C.grisClaro); franja(1.25, 0.22, C.amarillo, 0.02); franja(0.08, 0.16, C.negro, 0.02);
+// ---------- Materiales ----------
+// La luz del taller viene calculada de generar_taller.mjs: aquí no hay luces ni sombras que calcular, solo mostrarlas.
+const comunes = { env: { value: null }, conEnv: { value: 0 }, aSala: { value: new THREE.Matrix4() } }; // reflejo del taller y paso de la habitación al taller
+const TONO = 'vec3 tono(vec3 x){return 1.-exp(-1.55*x);}\n';
+const EN_SALA = 'uniform mat4 aSala; varying vec3 vP, vN, vO;', PONER_SALA = 'mat4 mS=aSala*modelMatrix; vP=(mS*vec4(position,1.)).xyz; vN=mat3(mS)*normal; vO=(aSala*vec4(cameraPosition,1.)).xyz;';
+const LEER_ENV = 'uniform samplerCube env; uniform float conEnv; uniform mat4 aSala;\n';
+let matSuelo, matMuros, matFijo, matLuz;
+function materiales(luz, hormigon) {
+  const crea = (brilla) => new THREE.ShaderMaterial({
+    uniforms: { ...comunes, luz: { value: luz }, horm: { value: hormigon } }, vertexColors: true, defines: brilla ? { SUELO: 1 } : {},
+    vertexShader: EN_SALA + 'varying vec3 vC; varying vec2 vL, vD; void main(){ vC=color.rgb; vL=uv; vD=abs(normal.y)>.5?position.xz:vec2(position.x+position.z,position.y); ' + PONER_SALA + ' gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }',
+    fragmentShader: `uniform sampler2D luz, horm; ${LEER_ENV} varying vec3 vC, vP, vN, vO; varying vec2 vL, vD; ${TONO}
+      float junta(float x){ float d=abs(fract(x)-.5); return smoothstep(.5,.4965,d); }
+      void main(){
+        vec3 e=texture2D(luz,vL).rgb; e*=e*2.5; float d=texture2D(horm,vD/2.6).r/.8;
+        #ifdef SUELO
+          d=mix(1.,d*texture2D(horm,vD/7.3+.37).r/.8,.9); d*=.55+.45*junta(vP.x/2.75+.32)*junta(vP.z/2.3+.13);
+          vec3 c=tono(vC*d*e), v=normalize(vP-vO), r=reflect(v,vec3(0.,1.,0.)); r.xz+=(d-1.)*.05;
+          vec3 t=max((vec3(-5.,0.,-4.6)-vP)/r,(vec3(6.,4.05,4.6)-vP)/r); float k=min(min(t.x,t.y),t.z); // sitio de la sala que se refleja
+          float f=.10+.62*pow(1.-clamp(-v.y,0.,1.),3.); vec3 g=textureCube(env,vP+r*k-vec3(.3,1.5,.6),2.2).rgb; c+=conEnv*f*g*clamp(d,.6,1.1)*(.35+.65*smoothstep(0.,.5,e.g));
+        #else
+          vec3 c=tono(vC*mix(1.,d,vC.r>.95&&vC.b<.1?.25:.8)*e);
+        #endif
+        gl_FragColor=vec4(c,1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+  matSuelo = crea(true); matMuros = crea(false); matFijo = new THREE.MeshBasicMaterial({ vertexColors: true }); matLuz = new THREE.MeshBasicMaterial({ vertexColors: true });
+  for (const m of [matSuelo, matMuros, matFijo, matLuz]) m.userData.comun = true;
+}
+function materialCoche(map, brillo) { // pintura: color por la luz ya calculada, más el reflejo de la sala, mayor de refilón
+  return new THREE.ShaderMaterial({
+    uniforms: { ...comunes, map: { value: map }, brillo: { value: brillo } }, vertexColors: true,
+    vertexShader: EN_SALA + 'varying vec3 vC; varying vec2 vU; void main(){ vC=color.rgb; vU=uv; ' + PONER_SALA + ' gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }',
+    fragmentShader: `uniform sampler2D map, brillo; ${LEER_ENV} varying vec3 vC, vP, vN, vO; varying vec2 vU; ${TONO}
+      void main(){
+        vec3 e=vC*vC*2.5, n=normalize(vN), v=normalize(vP-vO); float b=texture2D(brillo,vU).r, f=pow(1.-clamp(dot(-v,n),0.,1.),4.);
+        vec3 r=reflect(v,n), g=textureCube(env,r,b>.7?1.2:.3).rgb; float k=clamp(b*b*1.1+(.18+b)*f*.75,0.,.9), o=smoothstep(.02,.45,e.g);
+        vec3 c=mix(tono(texture2D(map,vU).rgb*e),g,conEnv*k*o); gl_FragColor=vec4(c,1.);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+// Piezas que se mueven (rueda, freno, herramientas): luz sencilla y brillo solo en lo claro, que es lo metálico.
+export function brillante(extra) {
+  const m = lambert('#ffffff', { vertexColors: true, ...extra });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, comunes);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + EN_SALA).replace('#include <project_vertex>', '#include <project_vertex>\n' + PONER_SALA);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + LEER_ENV + 'varying vec3 vP, vN, vO;').replace('#include <opaque_fragment>', `{ vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.), v=normalize(vP-vO); float l=dot(vColor.rgb,vec3(.3,.6,.1)), f=pow(1.-clamp(dot(-v,n),0.,1.),4.), metal=smoothstep(.16,.5,l)*(1.-smoothstep(.12,.4,vColor.r-vColor.b));
+      outgoingLight=mix(outgoingLight, textureCube(env,reflect(v,n),1.6).rgb*(.35+.65*l), conEnv*(.45*metal+.16*f)); }
+      #include <opaque_fragment>`);
   };
-  pared(w, 0.1, cx, z0); pared(w, 0.1, cx, z1); pared(0.1, d, x0, cz); pared(0.1, d, x1, cz);
-  m.add(caja(w, 0.1, d), '#d9dcdf', cx, h, cz);
-  for (const lx of [-2.5, 1, 4.5]) m.add(caja(0.25, 0.05, 3.5), '#ffffff', lx, h - 0.09, cz);
-  // Puerta de garaje al fondo del coche
-  m.add(caja(3.2, 3, 0.06), C.amarillo, -2.6, 1.5, z0 + 0.09);
-  for (let i = 1; i < 6; i++) m.add(caja(3.2, 0.03, 0.08), '#c9a400', -2.6, i * 0.5, z0 + 0.1);
-  // Bancos y estantería con neumáticos en la pared del morro
-  for (const bz of [-2.4, 0]) { m.add(caja(0.65, 0.06, 1.9), '#8f959b', x0 + 0.45, 0.92, bz); m.add(caja(0.6, 0.85, 1.8), C.negro, x0 + 0.42, 0.45, bz); m.add(caja(0.02, 0.1, 1.7), C.amarillo, x0 + 0.73, 0.75, bz); }
-  m.add(caja(0.25, 0.22, 0.45), '#a33a32', x0 + 0.45, 1.06, -2.8).add(caja(0.18, 0.3, 0.18), '#5d6870', x0 + 0.4, 1.1, 0.3);
-  const goma = new THREE.TorusGeometry(0.23, 0.095, 8, 18);
-  for (const y of [0.35, 1.05, 1.75]) { m.add(caja(0.7, 0.04, 2), '#7d848b', x0 + 0.45, y - 0.33, 2.7); for (let i = 0; i < 7; i++) m.add(goma, '#202124', x0 + 0.45, y, 1.95 + i * 0.25); }
-  for (const pz of [1.7, 3.7]) m.add(caja(0.7, 2.2, 0.05), '#7d848b', x0 + 0.45, 1.1, pz);
-  // Mostrador
-  m.add(caja(0.6, 1.02, 2.4), C.negro, 4.6, 0.51, 1.9).add(caja(0.75, 0.05, 2.5), '#dfe2e5', 4.6, 1.05, 1.9).add(caja(0.02, 0.12, 2.4), C.amarillo, 4.29, 0.85, 1.9);
-  m.add(caja(0.04, 0.32, 0.5), '#17181a', 4.65, 1.32, 2.5).add(caja(0.15, 0.12, 0.1), '#17181a', 4.65, 1.12, 2.5);
-  g.add(suelo, m.malla());
-  // Rótulos: apilado detrás del mostrador y en línea sobre la puerta, en la chapa negra de la fachada
-  const panel = (w2, h2, pw, ph, dibujar) => new THREE.Mesh(new THREE.PlaneGeometry(w2, h2), new THREE.MeshBasicMaterial({ map: lienzo(pw, ph, (x) => { chapa(x, pw, ph); dibujar(x); }) }));
-  const r1 = panel(5.6, 1.95, 1536, 535, (x) => logoApilado(x, 410, 58, 122)); r1.position.set(x1 - 0.08, 2.72, 1.2); r1.rotation.y = -Math.PI / 2;
-  const r2 = panel(7.4, 0.95, 2048, 263, (x) => logoEnLinea(x, 88, 74, 115)); r2.position.set(0.6, 3.6, z0 + 0.14); g.add(r1, r2);
-  return g;
+  m.customProgramCacheKey = () => 'brillante'; return m;
+}
+// Se hace una vez, antes de entrar: una foto de la sala vacía en todas direcciones, para los reflejos.
+export function capturarReflejos(renderer, T) {
+  const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), cam = new THREE.CubeCamera(0.05, 30, rt), padre = T.sala.parent, esc = new THREE.Scene();
+  esc.add(T.sala, cam); T.sala.position.set(0, 0, 0); cam.position.set(0.3, 1.5, 0.6); comunes.conEnv.value = 0; comunes.env.value = null; comunes.aSala.value.identity();
+  try { cam.update(renderer, esc); } finally { padre.add(T.sala); } comunes.env.value = rt.texture; comunes.conEnv.value = 1;
+}
+
+// ---------- Edificio ----------
+function edificio() {
+  const g = new THREE.Group(); for (const [id, geo] of Object.entries(modelo)) if (id.startsWith('sala_')) g.add(new THREE.Mesh(geo, matFijo));
+  g.add(new THREE.Mesh(modelo.suelo, matSuelo), new THREE.Mesh(modelo.muros, matMuros), new THREE.Mesh(modelo.luces, matLuz)); return g;
 }
 
 // Marta: modelo suave hecho con generar_marta.py. Se carga una vez y se comparte entre partidas.
@@ -84,15 +120,16 @@ async function traer() {
   if (!logo) { const i = new Image(); i.src = 'img/logo.png'; await i.decode(); logo = i; }
   if (modelo) return;
   const nuevo = {}, imagen = async (u) => { const i = new Image(); i.src = u + SELLO; await i.decode(); return i; };
-  const [, , foto, brillo] = await Promise.all([leer('modelos/marta.bin', nuevo), leer('modelos/coche.bin', nuevo), imagen('modelos/coche.jpg'), imagen('modelos/coche_brillo.jpg'), leer('modelos/guante.bin', nuevo)]);
+  const [foto, brillo, luz, hormigon] = await Promise.all([...['coche', 'coche_brillo', 'luz', 'hormigon'].map((n) => imagen(`modelos/${n}.jpg`)), ...['marta', 'coche', 'guante', 'taller'].map((n) => leer(`modelos/${n}.bin`, nuevo))]);
   const tex = (i) => Object.assign(new THREE.Texture(i), { anisotropy: 4, needsUpdate: true }), map = tex(foto); map.colorSpace = THREE.SRGBColorSpace;
-  matCoche = new THREE.MeshPhongMaterial({ map, specularMap: tex(brillo), envMap: reflejos(), combine: THREE.MixOperation, reflectivity: 0.42, specular: '#8a8f94', shininess: 45 }); matCoche.userData.comun = true;
+  const h = tex(hormigon); h.wrapS = h.wrapT = THREE.RepeatWrapping; h.anisotropy = 8; const l = tex(luz); l.anisotropy = 1; l.generateMipmaps = false; l.minFilter = THREE.LinearFilter; materiales(l, h);
+  matCoche = materialCoche(map, tex(brillo)); matCoche.userData.comun = true; nuevo.coche.setAttribute('color', nuevo.cocheLuz);
   modelo = nuevo;
 }
 async function leer(url, destino) { // formato común de generar_marta.py y generar_coche.py
   const b = await (await fetch(url + SELLO)).arrayBuffer(), n = new DataView(b).getUint32(0, true), indice = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
-  for (const [id, { v, t, d, uv }] of Object.entries(indice)) {
-    let o = 4 + n + d; const g = new THREE.BufferGeometry(); g.userData.comun = true;
+  for (const [id, { v, t, d, uv, uv2, crudo }] of Object.entries(indice)) {
+    let o = 4 + n + d; if (crudo) { destino[id] = new THREE.BufferAttribute(new Uint8Array(b.slice(o, o + v * 4)), 4, true); continue; } const g = new THREE.BufferGeometry(); g.userData.comun = true;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 12)), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b.slice(o, o += v * 4)), 4, true));
     if (uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 8)), 2));
@@ -101,6 +138,7 @@ async function leer(url, destino) { // formato común de generar_marta.py y gene
       for (let i = 0; i < v; i++) { k.setRGB(s[i * 4] / 255, s[i * 4 + 1] / 255, s[i * 4 + 2] / 255, THREE.SRGBColorSpace); c.set([k.r, k.g, k.b], i * 3); }
       g.setAttribute('color', new THREE.BufferAttribute(c, 3));
     }
+    if (uv2) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 8)), 2));
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.slice(o, o + t * 6)), 1)); destino[id] = g;
   }
 }
@@ -129,50 +167,16 @@ export function logoEnLinea(x, px, py, alto, c1 = C.amarillo, c2 = C.blanco) { /
   const hueco = alto * 0.3; return palabra(x, 'SERVICES', c2, palabra(x, 'MOTOR', c2, palabra(x, 'RODI', c1, px, py, alto) + hueco, py, alto) + hueco, py, alto);
 }
 export function logoApilado(x, px, py, alto, c1 = C.amarillo, c2 = C.blanco) { const s = alto * 1.17; palabra(x, 'RODI', c1, px, py, alto); palabra(x, 'MOTOR', c2, px, py + s, alto); palabra(x, 'SERVICES', c2, px, py + 2 * s, alto); }
-function chapa(x, w, h) { // chapa negra ondulada de la fachada
-  x.fillStyle = '#232426'; x.fillRect(0, 0, w, h);
-  for (let i = 0; i < w; i += 16) { x.fillStyle = '#2f3033'; x.fillRect(i, 0, 7, h); x.fillStyle = '#18191a'; x.fillRect(i + 13, 0, 3, h); }
-}
 
 // ---------- Coche ----------
 const RY = 0.36, ELEVADO = 0.79, ANCHO = 0.11; // radio de la rueda, altura del elevador y media anchura del neumático
 let matCoche = null;
-function reflejos() { // nave con tubos de luz, para el brillo de la pintura
-  const t = new THREE.CubeTexture(['lado', 'lado', 'techo', 'suelo', 'lado', 'lado'].map(lienzoCara)); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
-}
-function lienzoCara(tipo) {
-  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), x = c.getContext('2d');
-  if (tipo === 'lado') { const g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, '#f4f6f8'); g.addColorStop(0.42, '#c3c8cd'); g.addColorStop(0.5, '#6d7277'); g.addColorStop(0.56, '#3d4045'); g.addColorStop(1, '#25272a'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
-  else { x.fillStyle = tipo === 'techo' ? '#b9bec3' : '#2c2e31'; x.fillRect(0, 0, 64, 64); if (tipo === 'techo') { x.fillStyle = '#ffffff'; for (const a of [8, 28, 48]) x.fillRect(a, 6, 8, 52); } }
-  return c;
-}
-function llanta(m, x, y, z, s) { // cinco radios dobles; s = lado hacia el que mira
-  m.add(cilZ(0.252, ANCHO * 1.9, 36, 0.252, true), '#6f747a', x, y, z).add(new THREE.TorusGeometry(0.245, 0.011, 8, 40), '#dfe2e5', x, y, z + s * 0.094);
-  for (let i = 0; i < 5; i++) for (const k of [-1, 1]) {
-    const a = (i / 5) * Math.PI * 2 + 0.3 + k * 0.17, b = (i / 5) * Math.PI * 2 + 0.3 + k * 0.34; // de cerca del buje hacia fuera, abriéndose
-    const x0 = Math.cos(b) * 0.07, y0 = Math.sin(b) * 0.07, x1 = Math.cos(a) * 0.243, y1 = Math.sin(a) * 0.243, g = Math.atan2(y1 - y0, x1 - x0), l = Math.hypot(x1 - x0, y1 - y0);
-    m.add(caja(l, 0.024, 0.02), '#d3d7db', x + (x0 + x1) / 2, y + (y0 + y1) / 2, z + s * 0.08, 0, 0, g).add(caja(l, 0.034, 0.012), '#4b4f55', x + (x0 + x1) / 2, y + (y0 + y1) / 2, z + s * 0.066, 0, 0, g);
-  }
-  m.add(cilZ(0.08, 0.034, 24), '#b4b9be', x, y, z + s * 0.072).add(cilZ(0.03, 0.012, 20), C.negro, x, y, z + s * 0.093);
-}
-const flancos = () => new THREE.LatheGeometry([[0.246, -0.088], [0.262, -0.106], [0.29, -0.113], [RY - 0.03, -0.111], [RY - 0.008, -0.103], [RY, -0.09]].map(([r, y]) => new THREE.Vector2(r, y)), 44).rotateX(Math.PI / 2);
-function coche(xColumna) {
-  const g = new THREE.Group(), m = new Mezcla();
-  g.add(new THREE.Mesh(modelo.coche, matCoche));
-  // Paso de rueda, amortiguador y ruedas de decorado
-  for (const x of [0, 2.95]) m.add(caja(0.86, 0.5, 0.8), '#141518', x, 0.55, -0.97);
-  m.add(cil(0.035, 0.42, 12), '#54595f', 0.02, 0.62, -0.46).add(new THREE.TorusGeometry(0.055, 0.009, 6, 16).rotateX(Math.PI / 2), '#8b2f2a', 0.02, 0.6, -0.46).add(new THREE.TorusGeometry(0.055, 0.009, 6, 16).rotateX(Math.PI / 2), '#8b2f2a', 0.02, 0.66, -0.46).add(new THREE.TorusGeometry(0.055, 0.009, 6, 16).rotateX(Math.PI / 2), '#8b2f2a', 0.02, 0.72, -0.46).add(cilZ(0.03, 0.34), '#3a3d41', 0, RY, -0.42);
-  const goma = flancos();
-  for (const [x, z, s] of [[2.95, -0.17, 1], [2.95, -1.77, -1], [0, -1.77, -1]]) { m.add(goma, '#1d1e20', x, RY, z).add(goma, '#1d1e20', x, RY, z, 0, Math.PI).add(cilZ(RY, 0.18, 44, RY, true), '#232427', x, RY, z).add(cilZ(0.17, 0.02, 24), '#8d9297', x, RY, z + s * 0.02).add(cilZ(0.24, 0.02, 24), '#101113', x, RY, z - s * 0.03); llanta(m, x, RY, z, s); }
-  g.add(m.malla({ side: THREE.DoubleSide }));
+function coche() {
+  const g = new THREE.Group(), brazos = new THREE.Mesh(modelo.brazos, matFijo); g.add(new THREE.Mesh(modelo.coche, matCoche), new THREE.Mesh(modelo.ruedas, matFijo), brazos);
   // Volumen sencillo e invisible: basta para saber si la chapa tapa la foto
   const v = new Mezcla(); v.add(caja(0.33, 0.7, 1.86), C.negro, -0.63, 0.62, -0.97).add(caja(0.94, 0.26, 1.86), C.negro, 0, 0.96, -0.97).add(caja(3.3, 1.2, 1.86), C.negro, 2.14, 0.9, -0.97);
   const chasis = v.malla(); chasis.visible = false; g.add(chasis);
-  // Brazos del elevador, suben con el coche
-  const b = new Mezcla();
-  for (const z of [0.12, -2.0]) b.add(caja(0.3, 0.3, 0.2), C.negro, xColumna, 0.16, z).add(caja(1.1, 0.1, 0.12), C.negro, xColumna - 0.45, 0.19, z < -1 ? -1.78 : -0.14).add(caja(1.1, 0.1, 0.12), C.negro, xColumna + 0.55, 0.19, z < -1 ? -1.78 : -0.14);
-  g.add(b.malla());
-  return { grupo: g, chasis };
+  return { grupo: g, chasis, brazos };
 }
 
 // ---------- Rueda, freno ----------
@@ -188,16 +192,14 @@ function rueda() {
   });
   banda.wrapS = THREE.RepeatWrapping; banda.repeat.x = 6;
   const pisada = new THREE.Mesh(cilZ(R, PISADA, 56, R, true), lambert('#ffffff', { map: banda }));
-  const goma = flancos(), m = new Mezcla();
-  m.add(goma, '#1d1e20', 0, 0, 0, 0, Math.PI).add(goma, '#1d1e20'); llanta(m, 0, 0, 0, 1);
-  const resto = m.malla({ side: THREE.DoubleSide }); g.add(pisada, resto);
+  const resto = new THREE.Mesh(modelo.rueda, brillante()); g.add(pisada, resto);
   // Tres puntos de medida en el borde delantero (-x), cada uno centrado en su surco
   const puntos = ['exterior', 'centro', 'interior'].map((id, i) => {
     const o = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0026, 8, 28).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.interfaz }));
     o.position.set(-R - 0.002, 0, SURCOS[i]); o.userData = { id }; g.add(o); return o;
   });
   const tuercas = [];
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.93, t = new THREE.Mesh(cilZ(0.011, 0.03, 6), lambert('#6f757b')); t.position.set(Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.096); g.add(t); tuercas.push(t); }
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.93, t = new THREE.Mesh(cilZ(0.011, 0.03, 6), brillante({ color: '#8f969d' })); t.position.set(Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.096); g.add(t); tuercas.push(t); }
   return { grupo: g, pisada, resto, puntos, tuercas, R, SURCOS };
 }
 
@@ -231,19 +233,16 @@ function pantallita(w, h, x, y, z) {
   const pon = (s) => { const d = c.getContext('2d'); d.fillStyle = '#dfe8d8'; d.fillRect(0, 0, 192, 96); d.fillStyle = C.negro; d.font = '700 52px Inter'; d.textAlign = 'center'; d.textBaseline = 'middle'; d.fillText(s, 96, 50); t.needsUpdate = true; };
   pon('-- mm'); return { m, pon };
 }
-function herramienta(id, m, zPunta, y = 0, pantalla) {
-  const g = new THREE.Group(), malla = m.malla(), punta = new THREE.Object3D(); punta.position.set(0, y, zPunta); g.add(malla, punta);
+function herramienta(id, zPunta, y = 0, pantalla) {
+  const g = new THREE.Group(), malla = new THREE.Mesh(modelo[id], brillante()), punta = new THREE.Object3D(); punta.position.set(0, y, zPunta); g.add(malla, punta);
   if (pantalla) g.add(pantalla.m);
   return { id, grupo: g, malla, punta, pantalla };
 }
 function herramientas() {
-  const medidor = new Mezcla().add(caja(0.045, 0.024, 0.1), C.amarillo, 0, 0, 0).add(caja(0.05, 0.01, 0.022), '#c6cacf', 0, 0, -0.058).add(cilZ(0.0028, 0.045, 8), '#e6e8ea', 0, 0, -0.088);
-  const pistola = new Mezcla().add(cilZ(0.036, 0.14, 16), C.negro, 0, 0.06, -0.05).add(cilZ(0.037, 0.03, 16), C.amarillo, 0, 0.06, 0.02).add(caja(0.034, 0.12, 0.045), C.negro, 0, -0.01, 0.0, 0.2).add(caja(0.05, 0.05, 0.075), '#4a4e54', 0, -0.08, 0.01).add(cilZ(0.016, 0.07, 12), '#aeb4ba', 0, 0.06, -0.15);
-  const galga = new Mezcla().add(caja(0.03, 0.016, 0.12), '#4a4e54', 0, 0, 0.01).add(caja(0.032, 0.018, 0.03), C.amarillo, 0, 0, 0.055).add(caja(0.012, 0.004, 0.08), '#d9dcdf', 0, 0, -0.085);
   return [
-    herramienta('medidor', medidor, -0.112, 0, pantallita(0.038, 0.019, 0, 0.0125, 0.012)),
-    herramienta('pistola', pistola, -0.187, 0.06),
-    herramienta('galga', galga, -0.126, 0, pantallita(0.026, 0.013, 0, 0.0085, 0.01)),
+    herramienta('medidor', -0.112, 0, pantallita(0.038, 0.019, 0, 0.0125, 0.012)),
+    herramienta('pistola', -0.187, 0.06),
+    herramienta('galga', -0.126, 0, pantallita(0.026, 0.013, 0, 0.0085, 0.01)),
   ];
 }
 const COLOR_ETIQUETA = { verde: C.verde, ambar: '#e08a00', rojo: C.rojo };
@@ -251,20 +250,6 @@ export function etiqueta(id) {
   const g = new THREE.Group(), malla = new THREE.Mesh(caja(0.07, 0.05, 0.004), lambert(COLOR_ETIQUETA[id], { emissive: COLOR_ETIQUETA[id], emissiveIntensity: 0.25 })); g.add(malla);
   return { id, tipo: 'etiqueta', grupo: g, malla };
 }
-function carro() {
-  const m = new Mezcla(), t = 0.88;
-  m.add(caja(0.5, 0.68, 0.34), C.negro, 0, 0.48).add(caja(0.54, 0.03, 0.38), '#3b3f44', 0, t - 0.03).add(caja(0.54, 0.035, 0.012), C.amarillo, 0, t, 0.185).add(caja(0.54, 0.035, 0.012), C.amarillo, 0, t, -0.185).add(caja(0.012, 0.035, 0.38), C.amarillo, -0.265, t).add(caja(0.012, 0.035, 0.38), C.amarillo, 0.265, t);
-  for (const y of [0.3, 0.48, 0.66]) m.add(caja(0.3, 0.018, 0.02), '#aeb4ba', 0, y, 0.178).add(caja(0.46, 0.006, 0.006), '#4a4e54', 0, y - 0.07, 0.171);
-  for (const x of [-0.2, 0.2]) for (const z of [-0.13, 0.13]) m.add(cil(0.05, 0.03, 12).rotateX(Math.PI / 2), '#55595e', x, 0.07, z);
-  return m.malla();
-}
-function soporte() {
-  const m = new Mezcla();
-  m.add(caja(0.5, 0.04, 0.34), C.negro, 0, 0.34).add(caja(0.04, 0.1, 0.3), C.amarillo, -0.17, 0.4, 0, 0, 0, 0.5).add(caja(0.04, 0.1, 0.3), C.amarillo, 0.17, 0.4, 0, 0, 0, -0.5);
-  for (const x of [-0.22, 0.22]) for (const z of [-0.14, 0.14]) m.add(caja(0.04, 0.34, 0.04), C.negro, x, 0.17, z);
-  return m.malla();
-}
-
 export function guante(derecha, material) { // dos posturas: mano abierta y agarrando
   const g = new THREE.Group(); g.scale.x = derecha ? 1 : -1; let cerrada = false, mano, puno;
   g.userData.cerrar = (si) => { cerrada = si; if (mano) { mano.visible = !si; puno.visible = si; } };
@@ -274,7 +259,13 @@ export function guante(derecha, material) { // dos posturas: mano abierta y agar
 
 // ---------- Montaje ----------
 const tuercasEnSitio = (r) => { for (const t of r.tuercas) t.userData.casa = t.position.clone(); };
+// El taller es siempre el mismo; al cambiar la zona solo se mueven la columna, el carro y el soporte.
+export function ajustarTaller(T, { ancho: w, fondo: d }) {
+  T.ancho = w; T.fondo = d; const c = THREE.MathUtils.clamp, xc = (T.columnas = Math.max(1.35, w / 2 + 0.35)); T.columna.position.x = T.coche.brazos.position.x = xc; // la columna queda siempre fuera de la zona
+  T.carro.position.set(c(w / 2 - 0.3, 0.44, 0.95), 0, 0.42); T.soporte.position.set(-c(w / 2 - 0.32, 0.42, 0.9), 0, c(d - 0.32, 0.85, 1.4));
+}
 export function situarTaller(T, zona) { T.grupo.position.copy(zona.a).addScaledVector(zona.u, zona.ancho / 2); T.grupo.rotation.set(0, Math.atan2(zona.n.x, zona.n.z), 0); }
+export const orientarReflejos = (T) => { T.grupo.updateWorldMatrix(true, false); comunes.aSala.value.copy(T.grupo.matrixWorld).invert(); }; // si el taller se mueve, sus reflejos con él
 export function frenoDe(T, mm) { // un freno por grosor de pastilla, ya fabricado
   if (!T.frenos[mm]) { T.frenos[mm] = freno(mm); T.frenos[mm].grupo.visible = false; T.buje.add(T.frenos[mm].grupo); }
   return T.frenos[mm];
@@ -290,27 +281,18 @@ export function renovarTaller(T, caso) {
 }
 
 export function crearTaller(zona, caso) {
-  const g = new THREE.Group(), w = zona.ancho, d = zona.fondo;
-  g.position.copy(zona.a).addScaledVector(zona.u, w / 2); g.rotation.y = Math.atan2(zona.n.x, zona.n.z);
-  const sala = edificio(zona); g.add(sala);
-
-  const xc = Math.max(1.35, w / 2 + 0.35), col = new Mezcla(); // la columna queda siempre fuera de la zona
-  for (const z of [0.3, -2.2]) col.add(caja(0.34, 3.7, 0.24), C.amarillo, xc, 1.85, z).add(caja(0.7, 0.03, 0.5), C.negro, xc, 0.015, z).add(caja(0.12, 3.4, 0.02), C.negro, xc, 1.8, z > 0 ? 0.172 : -2.072);
-  col.add(caja(0.3, 0.14, 2.7), C.amarillo, xc, 3.75, -0.95);
-  g.add(col.malla());
-
-  const c = coche(xc); c.grupo.position.z = 0.1; g.add(c.grupo); // la chapa queda justo en el lado marcado
+  const g = new THREE.Group(), fijo = (id) => new THREE.Mesh(modelo[id], matFijo), sala = edificio(), columna = fijo('columna'); g.add(sala, columna);
+  const c = coche(); c.grupo.position.z = 0.1; g.add(c.grupo); // la chapa queda justo en el lado marcado
   const buje = new THREE.Group(); buje.position.set(0, RY, -0.17); buje.rotation.y = THREE.MathUtils.degToRad(35); c.grupo.add(buje);
   const r = rueda(), f = freno(caso.pastilla); buje.add(r.grupo, f.grupo);
-  const sc = sombra(5.6, 2.9); sc.position.set(1.5, 0.004, -0.95); g.add(sc);
 
   // Dentro de la zona: carro a la derecha y soporte atrás a la izquierda, siempre al alcance
-  const car = new THREE.Group(); car.position.set(THREE.MathUtils.clamp(w / 2 - 0.3, 0.44, 0.95), 0, 0.42); car.rotation.y = -0.25; car.add(carro(), sombra(0.9, 0.7)); g.add(car);
-  const so = new THREE.Group(); so.position.set(-THREE.MathUtils.clamp(w / 2 - 0.32, 0.42, 0.9), 0, THREE.MathUtils.clamp(d - 0.32, 0.85, 1.4)); so.rotation.y = Math.PI - 0.5; so.add(soporte(), sombra(0.9, 0.7)); g.add(so);
+  const car = new THREE.Group(); car.rotation.y = -0.25; car.add(fijo('carro'), sombra(0.9, 0.7)); g.add(car);
+  const so = new THREE.Group(); so.rotation.y = Math.PI - 0.5; so.add(fijo('soporte'), sombra(0.9, 0.7)); g.add(so);
   const hueco = new THREE.Object3D(); hueco.position.set(0, 0.36 + RY + 0.02, 0); so.add(hueco);
   const aro = new THREE.Mesh(new THREE.TorusGeometry(RY + 0.03, 0.009, 8, 48), new THREE.MeshBasicMaterial({ color: C.interfaz })); aro.visible = false; hueco.add(aro); // dónde va la rueda
 
-  const cosas = {}, casas = { medidor: [-0.17, 0.905, -0.06, 0.3], pistola: [0.0, 0.98, -0.02, 0.2], galga: [0.16, 0.9, -0.06, -0.3] };
+  const cosas = {}, casas = { medidor: [-0.17, 0.882, -0.06, 0.3], pistola: [0.0, 0.978, -0.02, 0.2], galga: [0.16, 0.879, -0.06, -0.3] };
   for (const h of herramientas()) cosas[h.id] = h;
   ['verde', 'ambar', 'rojo'].forEach((id, i) => { cosas[id] = etiqueta(id); casas[id] = [-0.12 + i * 0.12, 0.905, 0.135, 0]; });
   for (const [id, [x, y, z, ry]] of Object.entries(casas)) {
@@ -322,7 +304,8 @@ export function crearTaller(zona, caso) {
   const m = marta(); m.position.set(3.7, 0, 1.55); m.rotation.y = -Math.PI / 2 - 0.25; g.add(m);
 
   tuercasEnSitio(r);
-  return { grupo: g, ancho: w, fondo: d, frenos: { [caso.pastilla]: f }, sala, coche: c, columnas: xc, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, aro, cosas, marta: m, ELEVADO };
+  const T = { grupo: g, frenos: { [caso.pastilla]: f }, sala, coche: c, columna, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, aro, cosas, marta: m, ELEVADO };
+  ajustarTaller(T, zona); situarTaller(T, zona); return T;
 }
 
 // Rejilla amarilla que aparece al acercarse al borde de la zona.
@@ -333,7 +316,7 @@ export function crearRejilla(w, d) {
     for (let i = 0; i <= 8; i++) { const a = -largo / 2 + (largo * i) / 8; p.push(a, 0, 0, a, 2, 0); }
     for (let i = 0; i <= 8; i++) p.push(-largo / 2, i / 4, 0, largo / 2, i / 4, 0);
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: C.amarillo, transparent: true, opacity: 0 })); l.position.set(x, 0, z); l.rotation.y = ry; l.visible = false; g.add(l); lados.push(l);
+    const l = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: C.amarillo, transparent: true, opacity: 0 })); l.position.set(x, 0, z); l.rotation.y = ry; l.visible = false; l.renderOrder = 999; g.add(l); lados.push(l);
   };
   lado(w, 0, d, 0); lado(d, -w / 2, d / 2, Math.PI / 2); lado(d, w / 2, d / 2, Math.PI / 2); lado(w, 0, 0, 0);
   g.userData.cada = (p) => { // el lado del coche avisa más tarde: ahí hay que trabajar cerca
