@@ -1,7 +1,7 @@
 // Fase 1: zona, taller y revisión (escenas 0 a 8). Siempre en primera persona y con las manos.
 import * as THREE from 'three';
 import { COLORES as C } from './config.js';
-import { CASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla } from './contenido.js';
+import { CASOS, PASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla } from './contenido.js';
 import { Zona } from './zona.js';
 import { cargarRecursos, situarTaller, renovarTaller, frenoDe, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
 import { Tablet } from './tablet.js';
@@ -126,7 +126,7 @@ function restaurar(g) { // deja el taller como estaba al empezar esa fase
   Object.assign(tablet.e, { medidas: partida.medidas, etiquetas: partida.etiquetas, dentro: g.dentro || [] });
   const n = Object.keys(PASO).indexOf(g.fase), tras = (f) => n > Object.keys(PASO).indexOf(f);
   T.rueda.puntos.forEach((p) => { if (partida.medidas[p.userData.id]) p.material.color.set(C.verde); });
-  if (tras('tornillos')) T.rueda.tuercas.forEach((t) => { t.visible = false; });
+  T.rueda.tuercas.forEach((t, i) => { t.visible = !tras('tornillos') && !partida.tuercas?.includes(i); });
   if (tras('rueda')) { T.hueco.add(T.rueda.grupo); T.rueda.grupo.position.set(0, 0, 0); T.rueda.grupo.quaternion.identity(); }
   for (const [que, id] of Object.entries(partida.etiquetas)) ponerEtiqueta(que, id);
 }
@@ -192,7 +192,7 @@ function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anter
   const voz = { tornillos: 'quitar', rueda: 'coge_rueda' }[f] || f; if (VOZ[voz]) hablar(voz, tras);
   const p = { paso: PASO[f], modo: f }; if (!tras) p.aviso = null;
   if (f.startsWith('foto')) Object.assign(p, { modo: 'foto', titulo: f === 'foto_neumatico' ? 'Foto del neumático' : 'Foto de la pastilla', instr: INSTRUCCIONES[f] });
-  if (f === 'tornillos' || f === 'rueda') Object.assign(p, { modo: 'texto', titulo: 'Quitar la rueda', instr: INSTRUCCIONES[f], grande: f === 'tornillos' ? '0 / 5' : '' });
+  if (f === 'tornillos' || f === 'rueda') Object.assign(p, { modo: 'texto', titulo: 'Quitar la rueda', instr: INSTRUCCIONES[f], grande: f === 'tornillos' ? `${partida.tuercas?.length || 0} / 5` : '' });
   if (f === 'pastilla') Object.assign(p, { modo: 'texto', titulo: 'Medir la pastilla', instr: INSTRUCCIONES[f], grande: '— mm' });
   tablet.visor.visible = p.modo === 'foto'; if (p.modo === 'foto') tablet.congelar(null);
   if (f === 'fin') { p.resumen = cerrar(); }
@@ -205,7 +205,7 @@ function resaltar() {
   T.freno.anillo.visible = !opciones.examen && fase === 'pastilla';
   if (opciones.examen) return;
   const k = T.cosas;
-  brillos = { medir: [k.medidor.malla], tornillos: [k.pistola.malla, T.rueda.tuercas[0]], rueda: [T.rueda.resto], pastilla: [k.galga.malla] }[fase] || [];
+  brillos = { medir: [k.medidor.malla], tornillos: [k.pistola.malla, T.rueda.tuercas.find((t) => t.visible) || T.rueda.tuercas[0]], rueda: [T.rueda.resto], pastilla: [k.galga.malla] }[fase] || [];
 }
 
 // ---------- Coger y soltar ----------
@@ -333,7 +333,7 @@ function aflojar(dt) {
   tuerca.t += dt; c.o.rotation.z += dt * 25;
   if (tuerca.t > tuerca.g) { tuerca.g += 0.07; sonido.golpe(); vibrar(buena(), 1, 50); }
   if (tuerca.t < 0.55) return;
-  c.o.visible = false; tuerca = { o: null, t: 0 }; acierto(); const n = 6 - quedan.length; tablet.poner({ grande: `${n} / 5` });
+  c.o.visible = false; tuerca = { o: null, t: 0 }; acierto(); const n = 6 - quedan.length; (partida.tuercas ??= []).push(T.rueda.tuercas.indexOf(c.o)); guardar(); tablet.poner({ grande: `${n} / 5` });
   if (n === 5) ir('rueda'); else if (!opciones.examen) { c.o.material.emissive.set('#000'); brillos = [T.cosas.pistola.malla, T.rueda.tuercas.find((t) => t.visible)]; }
 }
 
@@ -479,6 +479,7 @@ function botones() {
 }
 
 // ---------- Caja negra: si algo falla o se cuelga, la página de inicio lo cuenta después ----------
+export const nombrePaso = (g) => PASOS[PASO[g.fase]]; // para el botón de continuar
 export const CLAVE_CAJA = 'rodi.caja'; let fallos = [], cortes = [], ultimoApunte = 0, sinPintar = 0;
 function apuntar() {
   ultimoApunte = performance.now(); const m = renderer.info.memory;

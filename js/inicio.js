@@ -1,6 +1,6 @@
 // Pantalla inicial: opciones y entrada en la sesión.
 import * as THREE from 'three';
-import { entrar, opciones, medida, preparar, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
+import { entrar, opciones, medida, preparar, nombrePaso, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
 import { cargarRecursos, logoApilado } from './taller.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
@@ -27,7 +27,7 @@ function fin() { // al volver a la página
 }
 $('entrar').onclick = () => empezar();
 $('seguir').onclick = () => empezar(true);
-function ofrecer() { const g = guardada(); $('seguir').hidden = !g; $('entrar').textContent = g ? 'Empezar de nuevo' : 'Entrar en el taller'; $('entrar').className = g ? 'sec' : ''; }
+function ofrecer() { const g = guardada(); $('seguir').hidden = !g; if (g) $('seguir').textContent = `Continuar en: ${nombrePaso(g)}`; $('entrar').textContent = g ? 'Empezar de nuevo' : 'Entrar en el taller'; $('entrar').className = g ? 'sec' : ''; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) ofrecer(); });
 $('ordenador').onclick = async () => {
   const nuevo = !window.gafas, g = await simularGafas(); opciones.ordenador = true;
@@ -44,9 +44,9 @@ localStorage.removeItem('rodi.zona'); // de la versión anterior
 window.webLista = true; const aviso = sessionStorage.getItem('rodi.aviso'); sessionStorage.removeItem('rodi.aviso');
 decir('Preparando el taller…');
 setTimeout(() => preparar().catch(() => {}).finally(() => { // deja que se pinte la página antes del trabajo gordo
-  decir(aviso === 'sesión anterior' ? 'Había una partida atascada y la he cerrado. Ya puedes entrar.' : aviso ? `La imagen se cortó y te he sacado. ${guardada() ? 'Pulsa «Continuar donde lo dejé»: no has perdido nada.' : 'Ya puedes volver a entrar.'}` : '');
+  decir(aviso === 'sesión anterior' ? 'Había una partida atascada y la he cerrado. Ya puedes entrar.' : aviso ? `La imagen se cortó y te he sacado. ${guardada() ? `Tu partida está guardada en «${nombrePaso(guardada())}». Pulsa Continuar.` : 'Ya puedes volver a entrar.'}` : '');
   ofrecer(); mirarGafas();
 }), 60);
 const caja = localStorage.getItem(CLAVE_CAJA); // solo queda si la última partida no acabó bien
-if (caja) { const c = JSON.parse(caja); $('caja').hidden = false; $('caja').textContent = `${c.cerrada ? 'En la última partida hubo algún corte' : `La última partida se cortó a las ${c.hora}, en «${c.sitio}»`}. Mándame esto: ${c.sitio} · ${c.fps} fps · ${c.geo}/${c.tex} · ${c.mem} MB${c.cortes?.length ? ' · ' + c.cortes.join(', ') : ''}${c.hz ? ` · ${Math.round(c.hz)} Hz` : ''}${c.parones?.length ? ' · parones: ' + c.parones.join(', ') : ''}${c.fallos.length ? ' · ' + c.fallos.join(' | ') : ''}`; } // se queda a la vista hasta la siguiente partida
+if (caja) { const c = JSON.parse(caja); $('caja').hidden = false; $('caja').textContent = `${c.cerrada ? 'En la última partida hubo algún corte' : `La última partida se cortó a las ${c.hora}, en «${c.sitio}»`}. Mándame esto: ${navigator.userAgent.match(/OculusBrowser\/[\d.]+/)?.[0] || ''} · ${c.sitio} · ${c.fps} fps · ${c.geo}/${c.tex} · ${c.mem} MB${c.cortes?.length ? ' · ' + c.cortes.join(', ') : ''}${c.hz ? ` · ${Math.round(c.hz)} Hz` : ''}${c.parones?.length ? ' · parones: ' + c.parones.join(', ') : ''}${c.fallos.length ? ' · ' + c.fallos.join(' | ') : ''}`; } // se queda a la vista hasta la siguiente partida
 cargarRecursos().then(() => { const c = $('logo'); c.width = 1240; c.height = 630; logoApilado(c.getContext('2d'), 0, 0, 188, '#64666c', '#ffffff'); }).catch(() => {});
