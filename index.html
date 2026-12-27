@@ -3,52 +3,45 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Fase 0 · Pruebas técnicas</title>
+<title>La clienta que no se fía · Rodi Motor Services</title>
 <link rel="icon" href="data:,">
 <style>
-body{margin:0;background:#eef0f2;color:#1e1f22;font:17px/1.5 Inter,system-ui,sans-serif}
-header{background:#1e1f22;color:#fff;padding:18px 24px;border-bottom:6px solid #fdd303}
-h1{margin:0;font-size:24px}h2{margin:0 0 8px;font-size:19px}
-main{max-width:820px;margin:auto;padding:20px;display:grid;gap:16px}
-section{background:#fff;padding:18px 20px;border-radius:8px}
-p{margin:6px 0}
-button{background:#f6c400;color:#1e1f22;border:0;border-radius:6px;padding:13px 18px;font:600 17px inherit;font-family:inherit;margin:4px 6px 4px 0;cursor:pointer}
-button.sec{background:#dfe2e5}button:disabled{opacity:.45;cursor:default}
-input[type=password],select{font:inherit;padding:11px;border:1px solid #888;border-radius:6px;max-width:100%;box-sizing:border-box}
-label{display:block;margin:6px 0}
-pre{background:#1e1f22;color:#fff;padding:14px;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;min-height:60px;margin:8px 0}
-.ok{color:#1f9d55;font-weight:600}.mal{color:#d8342b;font-weight:600}
+@font-face{font-family:Montserrat;font-weight:700;src:url(fuentes/montserrat-latin-700-normal.woff2)}
+@font-face{font-family:Montserrat;font-weight:800;src:url(fuentes/montserrat-latin-800-normal.woff2)}
+@font-face{font-family:Inter;font-weight:400;src:url(fuentes/inter-latin-400-normal.woff2)}
+@font-face{font-family:Inter;font-weight:600;src:url(fuentes/inter-latin-600-normal.woff2)}
+body{margin:0;min-height:100vh;background:#eef0f2;color:#1e1f22;font:19px/1.5 Inter,sans-serif}
+header{background:#fdd303;padding:20px 28px;font:800 22px Montserrat}
+main{max-width:760px;margin:auto;padding:36px 28px}
+h1{font:800 40px/1.15 Montserrat;margin:0 0 12px}h2{font:700 21px Montserrat;margin:34px 0 8px}
+p,ol{margin:8px 0}ol{padding-left:24px}
+button{font:700 20px Montserrat;background:#f6c400;color:#1e1f22;border:0;border-radius:8px;padding:18px 28px;margin:6px 8px 6px 0;cursor:pointer}
+button.sec{background:#fff;font-size:17px;padding:13px 18px;border:1px solid #b4b9be}
+button:disabled{opacity:.5}label{display:block;margin:10px 0;cursor:pointer}input{width:22px;height:22px;vertical-align:-5px;margin-right:8px}
+#estado:not(:empty){background:#1e1f22;color:#fff;border-radius:8px;padding:12px 16px}
+a{color:#1e1f22}
+#ayuda{position:fixed;inset:auto 0 0 0;z-index:9999;background:#1e1f22;color:#fff;padding:8px 14px;font-size:14px;text-align:center}
 </style>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
-<header><h1>Fase 0 · Pruebas técnicas</h1></header>
+<header>RODI MOTOR SERVICES</header>
 <main>
-<section><h2>1. Este navegador</h2><div id="navegador">Comprobando…</div></section>
-<section><h2>2. OpenRouter</h2>
- <p id="estadoClave"></p>
- <button id="compartir" hidden>Guardar la clave para las gafas</button>
- <div id="configClave"><button id="conectar">Conectar con OpenRouter</button>
- <form id="formClave"><label>O pega una clave exclusiva para esta prueba, con límite de crédito:
- <input type="password" id="clave" autocomplete="off" placeholder="sk-or-…"></label><button class="sec">Guardar clave</button></form></div>
- <button id="olvidar" class="sec">Olvidar clave</button></section>
-<section><h2>3. Micrófono</h2>
- <p>Da el permiso aquí, antes de entrar en VR.</p>
- <button id="micro">Permitir micrófono</button> <span id="estadoMicro"></span></section>
-<section><h2>4. Conversación automática (sin gafas ni micrófono)</h2>
- <p>Una voz sintética hace de mecánico durante 5 turnos y se mide la espera hasta oír a Marta. Gasta unos céntimos.</p>
- <label>Voz de Marta <select id="voz"></select></label>
- <button id="auto">Probar 5 turnos</button><button id="muestra" class="sec">Oír solo la voz</button></section>
-<section><h2>5. Gafas</h2>
- <button id="ar">Entrar viendo mi habitación</button><button id="vr" class="sec">Plan B: suelo virtual</button>
- <p>Dentro: marca la zona con el gatillo derecho. Después mantén A para hablar y suelta al terminar. B tapa o muestra la habitación. Al salir, responde:</p>
- <label><input type="checkbox" data-obs="Vi mi habitación por las cámaras"> Vi mi habitación por las cámaras</label>
- <label><input type="checkbox" data-obs="El suelo opaco tapó la habitación del todo"> El suelo opaco tapó la habitación del todo</label>
- <label><input type="checkbox" data-obs="La zona marcada quedó en su sitio al andar"> La zona marcada quedó en su sitio al andar</label>
- <label><input type="checkbox" data-obs="Oí mi grabación o la voz de Marta dentro de la sesión"> Oí mi grabación o la voz de Marta dentro de la sesión</label></section>
-<section><h2>Resultados</h2>
- <p>Incluye lo que has dicho a Marta. No incluye la clave ni el audio.</p>
- <pre id="informe"></pre><button id="copiar">Copiar resultados</button><button id="borrar" class="sec">Borrar resultados</button></section>
+<h1>La clienta que no se fía</h1>
+<p>Eres el mecánico. Revisa el coche de Marta con tus manos y prepara lo que le vas a proponer.</p>
+<button id="entrar" disabled>Entrar en el taller</button>
+<p id="estado" role="status"></p>
+<label><input type="checkbox" id="zurdo"> Soy zurdo: la tablet en la mano derecha</label>
+<label><input type="checkbox" id="examen"> Modo examen: sin ayudas</label>
+<h2>Antes de entrar: dibuja tu zona viendo la habitación</h2>
+<ol><li>En los ajustes rápidos de las gafas, abre <b>Límite</b> y elige el que te permite moverte por la habitación.</li>
+<li>Verás tu habitación en blanco y negro. Dibuja en el suelo el espacio libre: mejor si es de 2 × 2 metros o más.</li>
+<li>Vuelve aquí y entra. El taller se monta dentro de esa zona.</li></ol>
+<h2>Controles</h2>
+<p><b>Botón lateral</b>, mantenido: coger. <b>Gatillo</b>: usar la pistola y pulsar en la tablet. <b>Gatillo de la otra mano</b>: hacer la foto. Con la palanca de esa mano inclinas la tablet.</p>
+<h2>Otras opciones</h2>
+<button id="ordenador" class="sec">Probar en el ordenador</button><button id="csv" class="sec">Descargar resultados</button>
+<p><a href="fase0.html">Pruebas técnicas y conexión con OpenRouter</a></p>
 </main>
-<script type="module" src="js/fase0.js"></script>
+<script type="module" src="js/inicio.js"></script>
 </body></html>

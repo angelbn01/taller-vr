@@ -1,0 +1,35 @@
+// Pantalla inicial: opciones y entrada en la sesión.
+import * as THREE from 'three';
+import { entrar, opciones, medida, CLAVE_PARTIDAS } from './juego.js';
+import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
+
+const $ = (id) => document.getElementById(id), decir = (t) => { $('estado').textContent = t; };
+for (const k of ['zurdo', 'examen']) { $(k).checked = opciones[k] = localStorage.getItem('rodi.' + k) === '1'; $(k).onchange = () => { opciones[k] = $(k).checked; localStorage.setItem('rodi.' + k, opciones[k] ? '1' : '0'); }; }
+const admite = async (m) => { try { return !!(await navigator.xr?.isSessionSupported(m)); } catch { return false; } };
+
+let modo = null;
+async function mirarGafas() {
+  modo = (await admite('immersive-ar')) ? 'immersive-ar' : (await admite('immersive-vr')) ? 'immersive-vr' : null;
+  $('entrar').disabled = !modo;
+  if (!modo) decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
+}
+async function empezar(m) {
+  decir('Entrando…');
+  try {
+    await entrar(m, () => { document.getElementById('ayuda')?.remove(); decir(medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.'); });
+    decir('');
+  } catch (e) { decir(`No se ha podido entrar (${e.name}). ${e.message}`); }
+}
+$('entrar').onclick = () => empezar(modo);
+$('ordenador').onclick = async () => {
+  const nuevo = !window.gafas, g = await simularGafas(); opciones.ordenador = true;
+  if (nuevo) manejarConRaton(g, THREE, () => opciones.zurdo);
+  const a = Object.assign(document.createElement('div'), { id: 'ayuda', textContent: AYUDA_ORDENADOR }); document.body.append(a);
+  await empezar('immersive-vr');
+};
+$('csv').onclick = () => {
+  const f = JSON.parse(localStorage.getItem(CLAVE_PARTIDAS) || '[]'); if (!f.length) return decir('Todavía no hay partidas terminadas.');
+  const c = Object.keys(f[0]), csv = '\ufeff' + [c, ...f.map((x) => c.map((k) => x[k]))].map((l) => l.join(';')).join('\r\n');
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'rodi_partidas.csv' }); a.click(); URL.revokeObjectURL(a.href);
+};
+mirarGafas();

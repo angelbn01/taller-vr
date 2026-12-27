@@ -107,7 +107,7 @@ async function empezarAGrabar() {
   const mr = new MediaRecorder(flujo, { mimeType: TIPO_AUDIO }), trozos = [];
   mr.ondataavailable = (e) => trozos.push(e.data);
   grabacion = { mr, trozos, t0: performance.now(), pico: 0 };
-  mr.start(); decirEnPanel('Te escucho… suelta A al terminar');
+  mr.start(); decirEnPanel('Te escucho… suelta al terminar');
 }
 async function dejarDeGrabar() {
   pulsado = false;
@@ -119,7 +119,7 @@ async function dejarDeGrabar() {
   const suena = g.pico > 0.01;
   const donde = renderer.xr.isPresenting ? 'dentro de la sesión' : 'fuera de la sesión';
   anotar(`Micrófono ${donde}: ${seg(t - g.t0)}, ${Math.round(blob.size / 1024)} KB, nivel ${g.pico.toFixed(3)} ${suena ? 'OK' : 'SIN SONIDO'}`);
-  if (t - g.t0 < 400 || !suena) return decirEnPanel('No te he oído. Mantén A mientras hablas.');
+  if (t - g.t0 < 400 || !suena) return decirEnPanel('No te he oído. Mantén el gatillo mientras hablas.');
   if (!ia.hayClave()) {
     decirEnPanel('Sin clave: reproduzco tu grabación');
     try {
@@ -370,7 +370,7 @@ function alGatillo() {
     panel.position.copy(lado).addScaledVector(n, -0.75).setY(ySuelo + 2.0);
     panel.lookAt(centro.x, ySuelo + 1.6, centro.z);
     anotar('Suelo opaco colocado sin cambiar de sesión');
-    decirEnPanel('Marta es el cubo. Mantén A para hablar con ella y suelta al terminar.' + (modo === 'immersive-ar' ? '\n\nB: mostrar o tapar tu habitación' : ''));
+    decirEnPanel('Marta es el cubo. Mantén el gatillo para hablar con ella y suelta al terminar.' + (modo === 'immersive-ar' ? '\n\nB: mostrar o tapar tu habitación' : ''));
   }
 }
 function alB() {
@@ -394,7 +394,8 @@ for (const i of [0, 1]) {
     if (r.userData.mano === 'right') dejarDeGrabar();
     delete mandos[r.userData.mano];
   });
-  r.addEventListener('selectstart', () => { if (r.userData.mano === 'right') alGatillo(); });
+  r.addEventListener('selectstart', () => { if (r.userData.mano === 'right') (paso === 5 ? empezarAGrabar : alGatillo)(); });
+  r.addEventListener('selectend', () => { if (r.userData.mano === 'right') dejarDeGrabar(); });
 }
 
 // ---------- Sesión ----------

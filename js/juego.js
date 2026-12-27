@@ -1,0 +1,368 @@
+// Fase 1: zona, taller y revisión (escenas 0 a 8). Siempre en primera persona y con las manos.
+import * as THREE from 'three';
+import { COLORES as C } from './config.js';
+import { CASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla } from './contenido.js';
+import { Zona } from './zona.js';
+import { crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
+import { Tablet } from './tablet.js';
+import { prepararSonido, hablar, callar, sonido } from './sonido.js';
+
+const V = THREE.Vector3;
+const wp = (o) => o.getWorldPosition(new V());
+export const opciones = { zurdo: false, examen: false, ordenador: false };
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(0.6);
+const escena = new THREE.Scene(), camara = new THREE.PerspectiveCamera();
+escena.add(new THREE.HemisphereLight('#ffffff', '#8d9196', 2.4));
+const sol = new THREE.DirectionalLight('#ffffff', 1.3); sol.position.set(-1.5, 4, 3); escena.add(sol);
+
+// Mundo gris previo, solo en VR: suelo virtual sobre el que se marca la zona
+const previo = new THREE.Group(), cuadros = new THREE.GridHelper(12, 24, '#a3a8ad', '#b7bbc0'); cuadros.position.y = -0.008;
+previo.add(new THREE.Mesh(new THREE.SphereGeometry(20, 24, 12), new THREE.MeshBasicMaterial({ color: '#d5d8db', side: THREE.BackSide })), new THREE.Mesh(new THREE.CircleGeometry(12, 32).rotateX(-Math.PI / 2).translate(0, -0.01, 0), new THREE.MeshBasicMaterial({ color: '#c3c7cb' })), cuadros);
+previo.visible = false; escena.add(previo);
+
+// ---------- Cartel (solo para marcar la zona) ----------
+const lienzo = Object.assign(document.createElement('canvas'), { width: 1024, height: 640 }), texCartel = new THREE.CanvasTexture(lienzo); texCartel.colorSpace = THREE.SRGBColorSpace;
+const cartel = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.81), new THREE.MeshBasicMaterial({ map: texCartel })); cartel.visible = false; escena.add(cartel);
+let cartelPuesto = false;
+function rotular(t) {
+  const d = lienzo.getContext('2d'); d.fillStyle = C.negro; d.fillRect(0, 0, 1024, 640); d.fillStyle = C.amarillo; d.fillRect(0, 0, 1024, 14); d.fillStyle = C.blanco; d.font = '600 44px Inter';
+  let y = 90;
+  for (const parr of t.split('\n')) { let l = ''; for (const p of parr.split(' ')) { if (l && d.measureText(l + p).width > 930) { d.fillText(l, 46, y); y += 56; l = ''; } l += p + ' '; } d.fillText(l, 46, y); y += parr ? 56 : 24; }
+  texCartel.needsUpdate = true;
+}
+
+// ---------- Manos ----------
+const manos = {}, porIndice = [];
+const rayo = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V(), new V(0, 0, -1)]), new THREE.LineBasicMaterial({ color: C.interfaz })); rayo.visible = false;
+const punto = new THREE.Mesh(new THREE.SphereGeometry(0.004, 8, 6), new THREE.MeshBasicMaterial({ color: C.negro })); punto.visible = false; escena.add(punto);
+const buena = () => manos[opciones.zurdo ? 'left' : 'right'], otra = () => manos[opciones.zurdo ? 'right' : 'left'];
+for (const i of [0, 1]) {
+  const r = renderer.xr.getController(i), a = renderer.xr.getControllerGrip(i); escena.add(r, a);
+  r.addEventListener('connected', ({ data }) => {
+    if (!data.gamepad) return;
+    const lado = data.handedness, m = manos[lado]?.grupo ? manos[lado] : { lado, grupo: new THREE.Group(), posicion: new V(), direccion: new V(), antes: {} };
+    if (!m.grupo.parent) { m.grupo.add(guante(lado === 'right')); escena.add(m.grupo); }
+    Object.assign(m, { rayo: r, agarre: a, gamepad: data.gamepad }); m.grupo.visible = true; manos[lado] = m; porIndice[i] = m;
+  });
+  r.addEventListener('disconnected', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) { soltarGatillo(); soltarObjeto(); } m.grupo.visible = false; porIndice[i] = null; });
+  r.addEventListener('selectstart', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra()) hacerFoto(); });
+  r.addEventListener('selectend', () => { if (porIndice[i] === buena()) soltarGatillo(); });
+  r.addEventListener('squeezestart', () => { if (porIndice[i] && porIndice[i] === buena()) coger(); });
+  r.addEventListener('squeezeend', () => { if (porIndice[i] === buena()) soltarObjeto(); });
+}
+function moverManos() {
+  const e = new V();
+  for (const m of Object.values(manos)) {
+    if (!m.grupo.visible) continue;
+    m.rayo.matrix.decompose(m.posicion, m.grupo.quaternion, e);
+    m.direccion.set(0, 0, -1).applyQuaternion(m.grupo.quaternion);
+    m.agarre.matrix.decompose(m.posicion, new THREE.Quaternion(), e); // sitio del puño, orientación de puntería
+    m.grupo.position.copy(m.posicion); m.grupo.updateMatrixWorld(true);
+  }
+}
+const vibrar = (m, f = 0.5, ms = 60) => { try { m?.gamepad.hapticActuators?.[0]?.pulse(f, ms)?.catch?.(() => {}); } catch { /* sin vibración */ } };
+
+// ---------- Movimientos cortos ----------
+let anims = [];
+function llevar(o, padre, pos, quat, d = 0.3, fin) {
+  padre.attach(o); anims = anims.filter((a) => a.o !== o);
+  anims.push({ o, p0: o.position.clone(), q0: o.quaternion.clone(), p1: pos, q1: quat, t: 0, d, fin });
+}
+function animar(dt) {
+  for (const a of [...anims]) { a.t = Math.min(1, a.t + dt / a.d); const k = a.t * a.t * (3 - 2 * a.t); a.o.position.lerpVectors(a.p0, a.p1, k); a.o.quaternion.slerpQuaternions(a.q0, a.q1, k); if (a.t === 1) { anims.splice(anims.indexOf(a), 1); a.fin?.(); } }
+}
+const CERO = new V(), QUIETO = new THREE.Quaternion();
+
+// ---------- Partida ----------
+const tablet = new Tablet(); tablet.grupo.visible = false; escena.add(tablet.grupo);
+let inclinacion = Number(localStorage.getItem('rodi.inclinacion') ?? -0.85);
+let T = null, rejilla, zonaR, sueloY = 0, caso, partida, fase = null, sujeto = null, apretado = false, nacer = -1, congelado = 0;
+let ocio = 0, pistaVista = false, pista = null, contacto = { id: null, t: 0, hecho: false }, tuerca = { o: null, t: 0 }, ultimoError = 0, brillos = [];
+const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, fin: 8 };
+const fantasma = guante(true); fantasma.material = new THREE.MeshBasicMaterial({ color: C.interfaz, transparent: true, opacity: 0.45, depthWrite: false }); fantasma.visible = false; escena.add(fantasma);
+
+function elegirCaso() {
+  const u = localStorage.getItem('rodi.ultimoCaso'); let i = 0;
+  if (u !== null) do i = Math.floor(Math.random() * CASOS.length); while (i === Number(u) && CASOS.length > 1);
+  localStorage.setItem('rodi.ultimoCaso', i); return i;
+}
+function liberar(g) { g.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
+
+function montar(r, suelo) {
+  zonaR = r; sueloY = suelo; cartel.visible = false;
+  if (T && fase) return recolocar(); // las gafas se recentraron a mitad: se conserva lo hecho
+  nuevaPartida();
+}
+function nuevaPartida() {
+  if (T) { soltarObjeto(); liberar(T.grupo); }
+  const i = elegirCaso(); caso = CASOS[i]; anims = [];
+  T = crearTaller(zonaR, caso); T.grupo.position.y = sueloY; escena.add(T.grupo); ponerRejilla();
+  partida = { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), caso: i + 1, examen: opciones.examen, inicio: performance.now(), medidas: {}, pastilla: null, fotos: { neumatico: 0, pastilla: 0 }, fallosUrgencia: { neumatico: 0, pastilla: 0 }, etiquetas: {}, fallosHerramienta: 0 };
+  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, aviso: null });
+  T.rueda.puntos.forEach((p) => { p.visible = false; }); T.freno.anillo.visible = false;
+  nacer = 0; fase = 'nacer'; tablet.grupo.visible = false; nacimiento(0);
+}
+function ponerRejilla() {
+  rejilla = crearRejilla(zonaR.ancho, zonaR.fondo); T.grupo.add(rejilla);
+  const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([x, z]) => new V((x * zonaR.ancho) / 2, 0.006, z * zonaR.fondo))), new THREE.LineBasicMaterial({ color: C.amarillo })); rejilla.add(l);
+}
+function recolocar() {
+  const nuevo = crearTaller(zonaR, caso);
+  T.grupo.position.copy(nuevo.grupo.position).setY(sueloY); T.grupo.rotation.copy(nuevo.grupo.rotation); T.carro.position.copy(nuevo.carro.position); T.soporte.position.copy(nuevo.soporte.position);
+  liberar(nuevo.grupo); liberar(rejilla); ponerRejilla(); T.grupo.visible = true; previo.visible = false; tablet.grupo.visible = fase !== 'nacer';
+}
+// El taller nace: suelo y paredes, y el coche sube en el elevador.
+function nacimiento(t) {
+  const k = THREE.MathUtils.smoothstep(t, 0.2, 1.3), c = THREE.MathUtils.smoothstep(t, 1.5, 3.2);
+  T.sala.scale.y = Math.max(0.002, k); T.coche.grupo.position.y = T.ELEVADO * c;
+  for (const o of T.grupo.children) if (o !== T.sala && o !== rejilla) o.visible = t > 1.3;
+  previo.visible = modo === 'immersive-vr' && t < 1.3;
+  return t > 3.3;
+}
+
+function avisar(t, tipo = 'info') { tablet.poner({ aviso: t ? { t, tipo } : null }); }
+function progreso() { ocio = 0; pistaVista = false; pista = null; fantasma.visible = false; }
+function acierto(m = buena()) { sonido.bien(); vibrar(m, 0.7, 90); progreso(); }
+function error(voz, texto = VOZ[voz]) {
+  if (performance.now() - ultimoError < 2500) return false;
+  ultimoError = performance.now(); sonido.mal(); vibrar(buena(), 0.3, 160); hablar(voz); avisar(texto, 'mal'); return true;
+}
+function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anterior
+  fase = f; leer = 0; progreso(); contacto = { id: null, t: 0 };
+  const voz = { tornillos: 'quitar', rueda: 'coge_rueda' }[f] || f; if (VOZ[voz]) hablar(voz, tras);
+  const p = { paso: PASO[f], modo: f }; if (!tras) p.aviso = null;
+  if (f.startsWith('foto')) Object.assign(p, { modo: 'foto', titulo: f === 'foto_neumatico' ? 'Foto del neumático' : 'Foto de la pastilla', instr: INSTRUCCIONES[f] });
+  if (f === 'tornillos' || f === 'rueda') Object.assign(p, { modo: 'texto', titulo: 'Quitar la rueda', instr: INSTRUCCIONES[f], grande: f === 'tornillos' ? '0 / 5' : '' });
+  if (f === 'pastilla') Object.assign(p, { modo: 'texto', titulo: 'Medir la pastilla', instr: INSTRUCCIONES[f], grande: '— mm' });
+  tablet.visor.visible = p.modo === 'foto'; if (p.modo === 'foto') tablet.congelar(null);
+  if (f === 'fin') { p.resumen = cerrar(); }
+  tablet.poner(p); resaltar();
+}
+function resaltar() {
+  for (const m of brillos) m.material.emissive.set('#000');
+  brillos = [];
+  T.rueda.puntos.forEach((p) => { p.visible = !opciones.examen && fase === 'medir'; });
+  T.freno.anillo.visible = !opciones.examen && fase === 'pastilla';
+  if (opciones.examen) return;
+  const k = T.cosas;
+  brillos = { medir: [k.medidor.malla], tornillos: [k.pistola.malla, T.rueda.tuercas[0]], rueda: [T.rueda.resto], pastilla: [k.galga.malla] }[fase] || [];
+}
+
+// ---------- Coger y soltar ----------
+function coger() {
+  if (sujeto || !T || !fase || fase === 'nacer' || zona.activa) return;
+  const m = buena(), alcance = zonaR.tipo === 'estático' ? 0.24 : 0.17; let mejor = null, d0 = alcance;
+  for (const o of Object.values(T.cosas)) { const d = wp(o.grupo).distanceTo(m.posicion); if (d < d0) { d0 = d; mejor = o; } }
+  if (!mejor && fase === 'rueda' && wp(T.rueda.grupo).distanceTo(m.posicion) < 0.42) { sujeto = { rueda: true, grupo: T.rueda.grupo }; m.grupo.attach(T.rueda.grupo); sonido.coger(); vibrar(m, 0.8, 120); return progreso(); }
+  if (!mejor) return;
+  sujeto = mejor; anims = anims.filter((a) => a.o !== mejor.grupo);
+  llevar(mejor.grupo, m.grupo, new V(0, 0, mejor.tipo ? -0.05 : -0.03), QUIETO, 0.12); sonido.coger(); vibrar(m, 0.4, 40); ocio = 0;
+}
+function soltarObjeto() {
+  const s = sujeto; if (!s) return; sujeto = null; tuerca = { o: null, t: 0 };
+  if (s.rueda) {
+    if (wp(s.grupo).distanceTo(wp(T.hueco)) < 0.5) {
+      llevar(s.grupo, T.hueco, CERO.clone(), QUIETO.clone(), 0.3, () => sonido.posar()); acierto(); T.freno.grupo.visible = true; ir('pastilla');
+    } else { llevar(s.grupo, T.buje, CERO.clone(), QUIETO.clone(), 0.4); error('rueda_mal'); }
+    return;
+  }
+  if (s.tipo === 'etiqueta' && fase === 'urgencia') pegar(s);
+  llevar(s.grupo, s.casa, CERO.clone(), QUIETO.clone(), 0.35);
+}
+function pegar(s) {
+  const p = wp(s.grupo), enRueda = p.distanceTo(wp(T.rueda.grupo)) < 0.42, enPastilla = p.distanceTo(wp(T.freno.punto)) < 0.2;
+  const que = enPastilla ? 'pastilla' : enRueda ? 'neumatico' : null; if (!que || partida.etiquetas[que]) return;
+  const bien = que === 'pastilla' ? urgenciaPastilla(caso.pastilla) : urgenciaNeumatico(Math.min(caso.exterior, caso.centro, caso.interior));
+  if (s.id !== bien) { partida.fallosUrgencia[que]++; ultimoError = 0; return error('urgencia_mal'); }
+  const e = etiqueta(s.id); // se queda pegada donde se ve bien
+  if (que === 'pastilla') { e.grupo.position.set(0.1, 0.035, 0.066); e.grupo.rotation.z = 0.35 - Math.PI; T.freno.pinza.add(e.grupo); } else { e.grupo.position.set(0, 0, 0.102); e.grupo.scale.setScalar(1.6); T.rueda.grupo.add(e.grupo); }
+  partida.etiquetas[que] = s.id; acierto(); avisar(que === 'pastilla' ? 'Pastilla etiquetada' : 'Neumático etiquetado', 'bien');
+  if (partida.etiquetas.neumatico && partida.etiquetas.pastilla) { hablar('urgencia_bien'); ir('presupuesto', true); } else hablar('urgencia_bien');
+}
+
+// ---------- Gatillos ----------
+function gatillo() {
+  const m = buena();
+  if (zona.activa) { zona.gatillo(m); sonido.clic(); vibrar(m, 0.4, 40); return; }
+  apretado = true;
+  if (!sujeto && tablet.grupo.visible && tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); }
+}
+function soltarGatillo() { apretado = false; tuerca = { o: null, t: 0 }; tablet.soltar(); }
+tablet.alPulsar = (id) => {
+  if (id === 'empezar') { progreso(); ir('medir'); } else if (id === 'repetir') { callar(); nuevaPartida(); } else if (id === 'listo') {
+    if (!tablet.e.dentro.length) return error('presupuesto_vacio');
+    partida.trabajos = [...tablet.e.dentro]; acierto(); ir('fin');
+  }
+};
+tablet.alMover = () => { sonido.clic(); progreso(); };
+
+// ---------- Fotos ----------
+const TEXTO_FOTO = { acerca: 'Acércate', aleja: 'Aléjate un poco', centra: 'Céntralo', frente: 'Ponte más de frente', tapado: 'Hay algo delante' };
+function objetivoFoto() {
+  if (fase === 'foto_neumatico') {
+    const q = T.rueda.grupo.getWorldQuaternion(new THREE.Quaternion());
+    return { p: T.rueda.grupo.localToWorld(new V(-0.32, 0, -0.055)), n: new V(-1, 0, 0).applyQuaternion(q), obs: [T.coche.chasis, T.carro, T.soporte, buena()?.grupo].filter(Boolean) };
+  }
+  return { p: wp(T.freno.punto), n: new V(1, 0, 0).applyQuaternion(T.freno.pinza.getWorldQuaternion(new THREE.Quaternion())), obs: [T.coche.chasis, T.carro, T.soporte, T.rueda.grupo, buena()?.grupo].filter(Boolean) };
+}
+const mirarFoto = () => { const o = objetivoFoto(); return tablet.encuadre(o.p, o.n, o.obs); };
+function hacerFoto() {
+  if (!fase?.startsWith('foto') || congelado > 0 || zona.activa) return;
+  const k = fase === 'foto_neumatico' ? 'neumatico' : 'pastilla', mal = mirarFoto(); partida.fotos[k]++; sonido.foto(); vibrar(otra(), 0.6, 60);
+  tablet.disparar(renderer, escena, k); tablet.congelar(k); congelado = 1.6;
+  if (mal) { ultimoError = 0; error(`foto_${mal}`); return; }
+  acierto(otra()); hablar('foto_bien'); avisar('Perfecta', 'bien'); fotoBuena = true;
+}
+let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
+
+// ---------- Contactos de las herramientas ----------
+function medir(dt) {
+  if (!sujeto?.punta) { contacto.id = null; return; }
+  const p = wp(sujeto.punta), id = sujeto.id;
+  if (fase === 'medir') {
+    const c = T.rueda.puntos.map((o) => ({ o, d: wp(o).distanceTo(p) })).sort((a, b) => a.d - b.d)[0];
+    if (c.d > 0.028) { if (c.d > 0.045) contacto = { id: null, t: 0 }; return; }
+    if (id !== 'medidor') { if (error('no_profundidad')) partida.fallosHerramienta++; return; }
+    const k = c.o.userData.id; mantener(k, dt, () => {
+      if (partida.medidas[k]) return error('repetido');
+      partida.medidas[k] = caso[k]; sujeto.pantalla.pon(caso[k].toFixed(1).replace('.', ',')); c.o.material.color.set(C.verde); acierto(); avisar(`${k[0].toUpperCase() + k.slice(1)}: ${caso[k].toFixed(1).replace('.', ',')} mm`, caso[k] < LIMITE_LEGAL ? 'mal' : 'bien');
+      if (Object.keys(partida.medidas).length === 3) { const legal = caso.interior < LIMITE_LEGAL ? 'medir_fin_legal' : 'medir_fin_ambar'; hablar(legal); ir('foto_neumatico', true); leer = 6; avisar(VOZ[legal]); }
+    });
+  } else if (fase === 'pastilla') {
+    const a = wp(T.freno.punto).distanceTo(p), b = wp(T.freno.chapa).distanceTo(p);
+    if (Math.min(a, b) > 0.026) { if (Math.min(a, b) > 0.045) contacto = { id: null, t: 0 }; return; }
+    if (id !== 'galga') { if (error('no_galga')) partida.fallosHerramienta++; return; }
+    mantener(a < b ? 'material' : 'chapa', dt, () => {
+      if (b <= a) { partida.fallosHerramienta++; return error('chapa'); }
+      const t = caso.pastilla.toFixed(1).replace('.', ','); partida.pastilla = caso.pastilla; sujeto.pantalla.pon(t); acierto(); hablar('pastilla_fin'); ir('foto_pastilla', true); leer = 5; avisar(`${t} mm. ${VOZ.pastilla_fin}`);
+    });
+  }
+}
+function mantener(id, dt, hecho) { // medio segundo de contacto; hay que separarse para repetir
+  if (contacto.id !== id) contacto = { id, t: 0, hecho: false };
+  if (contacto.hecho) return;
+  contacto.t += dt; vibrar(buena(), 0.12, 20); if (contacto.t >= 0.5) { contacto.hecho = true; hecho(); }
+}
+function aflojar(dt) {
+  if (fase !== 'tornillos' || !sujeto?.punta) return;
+  const p = wp(sujeto.punta), quedan = T.rueda.tuercas.filter((t) => t.visible), c = quedan.map((o) => ({ o, d: wp(o).distanceTo(p) })).sort((a, b) => a.d - b.d)[0];
+  if (!c || c.d > 0.045) { tuerca = { o: null, t: 0 }; return; }
+  if (sujeto.id !== 'pistola') { if (error('no_afloja')) partida.fallosHerramienta++; return; }
+  if (!apretado) return;
+  if (tuerca.o !== c.o) tuerca = { o: c.o, t: 0, g: 0 };
+  tuerca.t += dt; c.o.rotation.z += dt * 25;
+  if (tuerca.t > tuerca.g) { tuerca.g += 0.07; sonido.golpe(); vibrar(buena(), 1, 50); }
+  if (tuerca.t < 0.55) return;
+  c.o.visible = false; tuerca = { o: null, t: 0 }; acierto(); const n = 6 - quedan.length; tablet.poner({ grande: `${n} / 5` });
+  if (n === 5) ir('rueda'); else if (!opciones.examen) { c.o.material.emissive.set('#000'); brillos = [T.cosas.pistola.malla, T.rueda.tuercas.find((t) => t.visible)]; }
+}
+
+// ---------- Ayuda: mano fantasma ----------
+function gesto() {
+  const k = T.cosas, r = T.rueda;
+  const libre = r.puntos.find((o) => !partida.medidas[o.userData.id]);
+  if (fase === 'medir') return [wp(k.medidor.casa), wp(libre).add(new V(0, 0, 0))];
+  if (fase === 'tornillos') return [wp(k.pistola.casa), wp(r.tuercas.find((t) => t.visible))];
+  if (fase === 'rueda') return [wp(r.grupo), wp(T.hueco)];
+  if (fase === 'pastilla') return [wp(k.galga.casa), wp(T.freno.punto)];
+  if (fase === 'urgencia') return [wp(k.ambar.casa), partida.etiquetas.neumatico ? wp(T.freno.punto) : wp(r.grupo)];
+  if (fase.startsWith('foto')) { const o = objetivoFoto(); return [wp(tablet.grupo), o.p.addScaledVector(o.n, 0.4)]; }
+  if (fase === 'orden' || fase === 'presupuesto') return [buena().posicion.clone(), wp(tablet.pantalla)];
+  return null;
+}
+function ayudar(dt) {
+  if (opciones.examen || fase === 'fin') return;
+  ocio += dt;
+  if (!pista && !pistaVista && ocio > AYUDA_SEGUNDOS) { const g = gesto(); pistaVista = true; if (g) pista = { a: g[0], b: g[1], t: 0 }; }
+  if (!pista) return;
+  pista.t += dt / 2.6; fantasma.visible = pista.t < 1;
+  const s = THREE.MathUtils.smoothstep(pista.t, 0.15, 0.8); fantasma.position.lerpVectors(pista.a, pista.b, s); fantasma.position.y += 0.08 * Math.sin(Math.PI * s);
+  fantasma.lookAt(fantasma.position.clone().multiplyScalar(2).sub(pista.b).add(new V(0, 0, 0.001))); if (pista.t >= 1) { pista = null; fantasma.visible = false; }
+}
+
+// ---------- Cierre ----------
+export const CLAVE_PARTIDAS = 'rodi.partidas';
+function cerrar() {
+  const p = partida, min = (performance.now() - p.inicio) / 60000, t = p.trabajos, suma = (l) => l.reduce((s, x) => s + x.precio, 0);
+  const necesario = suma(TRABAJOS.filter((x) => x.necesario)), ofrecido = suma(TRABAJOS.filter((x) => t.includes(x.id)));
+  const sobran = TRABAJOS.filter((x) => !x.necesario && t.includes(x.id)), faltan = TRABAJOS.filter((x) => x.necesario && !t.includes(x.id)), fallos = p.fallosUrgencia.neumatico + p.fallosUrgencia.pastilla;
+  const fila = { id: p.id, fecha: p.fecha, escenario: p.caso, examen: p.examen, duracion_min: min.toFixed(1), exterior_mm: caso.exterior, centro_mm: caso.centro, interior_mm: caso.interior, pastilla_mm: caso.pastilla, intentos_foto_neumatico: p.fotos.neumatico, intentos_foto_pastilla: p.fotos.pastilla, fallos_urgencia: fallos, fallos_herramienta: p.fallosHerramienta, ofrecido_eur: ofrecido, necesario_eur: necesario };
+  localStorage.setItem(CLAVE_PARTIDAS, JSON.stringify([...JSON.parse(localStorage.getItem(CLAVE_PARTIDAS) || '[]'), fila]));
+  return [
+    { t: `Duración: ${Math.max(1, Math.round(min))} min. Medidas completas.` },
+    { t: `Fotos: ${p.fotos.neumatico + p.fotos.pastilla} intentos para 2 fotos.`, ok: p.fotos.neumatico + p.fotos.pastilla <= 3 },
+    { t: fallos ? `Urgencia: ${fallos} ${fallos === 1 ? 'etiqueta corregida' : 'etiquetas corregidas'}.` : 'Urgencia: bien a la primera.', ok: !fallos },
+    { t: `Presupuesto: ${ofrecido} €. Lo necesario son ${necesario} €.`, ok: ofrecido === necesario && !sobran.length },
+    ...sobran.map((x) => ({ t: `${x.nombre}: nadie las ha revisado. Vender algo innecesario resta puntos.`, ok: false })),
+    ...faltan.map((x) => ({ t: `Falta: ${x.nombre.toLowerCase()}.`, ok: false })),
+    { t: 'La conversación con Marta llega en la fase 2.' },
+  ];
+}
+
+// ---------- Zona y sesión ----------
+const zona = new Zona(escena, rotular, montar); zona.grupo.visible = false;
+let sesion = null, modo = '', espacioLimite = null, reloj = 0, cuadro = 0;
+async function pedirLimite() {
+  espacioLimite = null; if (modo !== 'immersive-vr') return;
+  try { const e = await sesion.requestReferenceSpace('bounded-floor'); if (e.boundsGeometry?.length > 2) espacioLimite = e; } catch { /* modo estacionario: se marca a mano */ }
+}
+function marcarZona(aviso) {
+  cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
+  soltarObjeto(); zona.empezar(aviso); pedirLimite();
+}
+export const medida = { suma: 0, n: 0, peores: 0 };
+export async function entrar(m, alSalir) {
+  prepararSonido(); await Promise.all(['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f)));
+  const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor'] });
+  sesion = s; modo = m; reloj = 0; Object.assign(medida, { suma: 0, n: 0, peores: 0 });
+  s.addEventListener('end', () => { sesion = null; callar(); soltarObjeto(); if (T) { liberar(T.grupo); T = null; } fase = null; tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  await renderer.xr.setSession(s);
+  try { if (s.supportedFrameRates?.includes(72)) await s.updateTargetFrameRate(72); } catch { /* frecuencia por defecto */ }
+  renderer.xr.getReferenceSpace().addEventListener('reset', () => { if (!opciones.ordenador) marcarZona('Las gafas se han recentrado. Marca la zona otra vez: no pierdes lo hecho.'); });
+  if (opciones.ordenador) montar({ a: new V(-1.2, 0, 0), u: new V(1, 0, 0), n: new V(0, 0, 1), ancho: 2.4, fondo: 2.4, tipo: 'normal' }, 0); else marcarZona();
+}
+
+function botones() {
+  const b = buena()?.gamepad.buttons, B = !!b?.[5]?.pressed;
+  if (B && !buena().antes.B && zona.activa) { zona.repetir(); sonido.clic(); }
+  if (buena()) buena().antes.B = B;
+  const y = otra()?.gamepad.axes?.[3] || 0; // palanca de la mano de la tablet: inclinarla
+  if (Math.abs(y) > 0.4) { inclinacion = THREE.MathUtils.clamp(inclinacion + y * 0.012, -1.5, 0.1); localStorage.setItem('rodi.inclinacion', inclinacion.toFixed(2)); }
+}
+
+renderer.setAnimationLoop((t, marco) => {
+  if (!sesion || !marco) return;
+  const dt = reloj ? Math.min(0.1, (t - reloj) / 1000) : 0.014; if (reloj) { medida.suma += t - reloj; medida.n++; if (t - reloj > 20) medida.peores++; } reloj = t; cuadro++;
+  const ref = renderer.xr.getReferenceSpace(), pose = marco.getViewerPose(ref), cabeza = pose ? new V().copy(pose.transform.position) : null;
+  moverManos(); botones(); animar(dt);
+
+  if (zona.activa) {
+    if (cabeza && !cartelPuesto && cabeza.lengthSq() > 0.01) { const d = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0).normalize(); cartel.position.copy(cabeza).addScaledVector(d, 1.8); cartel.lookAt(cabeza); cartel.visible = cartelPuesto = true; }
+    if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); zona.conLimite(espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0))); espacioLimite = null; } }
+    zona.cada(buena());
+  } else if (T && fase) {
+    if (fase === 'nacer') { nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir('orden'); } }
+    T.marta.userData.cada(t / 1000); if (cabeza) rejilla.userData.cada(T.grupo.worldToLocal(cabeza.clone()));
+    const o = otra();
+    if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclinacion)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); }
+    if (fase !== 'nacer') {
+      const b = buena(); let toca = null;
+      if (b && !sujeto && tablet.grupo.visible) toca = tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)); else { tablet.punto = null; if (tablet.sobre) { tablet.sobre = null; tablet.sucia = true; } }
+      rayo.visible = punto.visible = !!toca; if (toca) { punto.position.copy(toca); rayo.geometry.setFromPoints([b.posicion, toca]); }
+      medir(dt); aflojar(dt); ayudar(dt);
+      const pulso = 0.25 + 0.25 * Math.sin(t / 220); for (const m of brillos) m.material.emissive.set(C.interfaz).multiplyScalar(sujeto?.malla === m ? 0 : pulso);
+      if (fase.startsWith('foto')) {
+        if (congelado > 0) { congelado -= dt; if (congelado <= 0) { tablet.congelar(null); if (fotoBuena) { fotoBuena = false; ir(fase === 'foto_neumatico' ? 'tornillos' : 'urgencia', true); avisar(null); } } }
+        else if (cuadro % 4 === 0) { tablet.verCamara(renderer, escena); if (cuadro % 8 === 0) { const m = mirarFoto(); if (m !== ultimoMotivo && performance.now() - ultimoError > 2500 && ocio > leer) { ultimoMotivo = m; avisar(m ? TEXTO_FOTO[m] : 'Perfecta: dispara', m ? 'info' : 'bien'); } } }
+      } else ultimoMotivo = undefined;
+      if (tablet.sucia && (!tablet.arrastre || cuadro % 3 === 0)) tablet.dibujar();
+    }
+  }
+  renderer.render(escena, camara);
+});
+escena.add(rayo); rayo.frustumCulled = false;
+
+// Acceso para las pruebas automáticas
+window.juego = { get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, THREE, ocio: (s) => { ocio = s; }, fantasma };
