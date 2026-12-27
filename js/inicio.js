@@ -43,5 +43,5 @@ $('csv').onclick = () => {
 };
 mirarGafas();
 const caja = localStorage.getItem(CLAVE_CAJA); // solo queda si la última partida no acabó bien
-if (caja) { const c = JSON.parse(caja); $('caja').hidden = false; $('caja').textContent = `La última partida se cortó a las ${c.hora}, en «${c.sitio}». Mándame esto: ${c.modo} · ${c.fps} fps · ${c.geo}/${c.tex} · ${c.mem} MB${c.fallos.length ? ' · ' + c.fallos.join(' | ') : ''}`; localStorage.removeItem(CLAVE_CAJA); }
+if (caja) { const c = JSON.parse(caja); $('caja').hidden = false; $('caja').textContent = `${c.cerrada ? 'En la última partida hubo algún corte' : `La última partida se cortó a las ${c.hora}, en «${c.sitio}»`}. Mándame esto: ${c.modo} · ${c.fps} fps · ${c.geo}/${c.tex} · ${c.mem} MB${c.cortes?.length ? ' · ' + c.cortes.join(', ') : ''}${c.fallos.length ? ' · ' + c.fallos.join(' | ') : ''}`; localStorage.removeItem(CLAVE_CAJA); }
 cargarRecursos().then(() => { const c = $('logo'); c.width = 1240; c.height = 630; logoApilado(c.getContext('2d'), 0, 0, 188, '#64666c', '#ffffff'); }).catch(() => {});

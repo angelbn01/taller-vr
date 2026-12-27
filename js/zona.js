@@ -10,9 +10,9 @@ const V = THREE.Vector3;
 const linea = new THREE.MeshBasicMaterial({ color: COLORES.amarillo });
 const PASOS_MANO = [
   'Apoya el mando en el suelo y pulsa el gatillo.',
-  'Marca la primera esquina del lado donde quieres el coche.',
-  'Marca la segunda esquina del lado del coche.',
-  'Marca hasta dónde puedes moverte.',
+  'Punto 1 de 3\nApunta al suelo, a una esquina del lado donde quieres el coche, y aprieta el gatillo (dedo índice).',
+  'Punto 2 de 3\nMarca la otra esquina de ese mismo lado.',
+  'Punto 3 de 3\nMarca detrás de ti, hasta donde puedas moverte sin chocar.',
 ];
 
 // Pared de rejilla semitransparente, como la del guardián
@@ -98,9 +98,16 @@ export class Zona {
     if (n !== this.lado) { this.lado = n; this.r = null; this.rotularLado(); }
   }
 
+  mover(punto, dir) { // las gafas han cambiado su origen: lo marcado sigue donde estaba
+    for (const p of this.puntos || []) punto(p); this.bolas.forEach((b, i) => { if (this.puntos?.[i]) b.position.copy(this.puntos[i]); });
+    if (this.r && !this.puntos?.includes(this.r.a)) punto(this.r.a); if (this.r) { dir(this.r.u); dir(this.r.n); }
+    for (const l of [this.esquinas, this.poli]) for (const p of l || []) punto(p);
+    if (this.fase === 'confirmar') this.pintar(this.esquinasDe(this.r), 0);
+  }
   aMano(aviso = '') {
     this.fase = 0; this.puntos = []; this.limpiar(); this.borrarBolas();
-    this.decir((aviso ? aviso + '\n\n' : '') + PASOS_MANO[0]);
+    if (this.viendo) this.fase = 1;
+    this.decir((aviso ? aviso + '\n\n' : '') + PASOS_MANO[this.fase]);
   }
   borrarBolas() { for (const b of this.bolas) b.visible = false; }
   limpiar() { for (const l of this.lados) l.cinta.visible = l.pared.visible = false; this.piso.visible = false; }
@@ -152,6 +159,7 @@ export class Zona {
   }
 
   cada(mano, cabeza) {
+    if (this.viendo && mano && mano.posicion.y - 0.03 < this.suelo - 0.02) this.suelo = mano.posicion.y - 0.03; // el mando toca el suelo de verdad
     if (this.fase === 'colocar') {
       this.cursor.visible = false; if (!cabeza) return;
       const n = cabeza.d.clone().setY(0); if (n.lengthSq() < 0.05) return; // mirando recto al suelo: se queda como estaba
@@ -189,7 +197,7 @@ export class Zona {
     if (this.fase === 3) {
       const r = this.rect(p);
       if (r.fondo < 0.8) return this.decir('Hacen falta al menos 80 cm de fondo.\n\n' + PASOS_MANO[3]);
-      this.r = r; return this.comprobar();
+      this.r = r; this.comprobar(); if (this.viendo) { this.activa = false; this.grupo.visible = false; this.alConfirmar(r, this.suelo); } return;
     }
     this.puntos.push(p);
     const b = this.bolas[this.puntos.length - 1]; b.position.copy(p); b.visible = true;
@@ -199,7 +207,7 @@ export class Zona {
     const { r } = this, corto = Math.min(r.ancho, r.fondo) + 0.001;
     this.fase = 'confirmar'; this.pintar(this.esquinasDe(r), 0);
     r.tipo = corto < 1.5 ? 'estático' : corto <= 2.001 ? 'compacta' : 'normal';
-    const fuera = this.poli && !this.esquinasDe(r).every((e) => dentroDe(this.poli, e.clone().lerp(r.a.clone().addScaledVector(r.u, r.ancho / 2).addScaledVector(r.n, r.fondo / 2), 0.08)));
+    const fuera = this.fuera = !!this.poli && !this.esquinasDe(r).every((e) => dentroDe(this.poli, e.clone().lerp(r.a.clone().addScaledVector(r.u, r.ancho / 2).addScaledVector(r.n, r.fondo / 2), 0.08)));
     this.decir((fuera ? 'CUIDADO: se sale del límite de seguridad de tus gafas.\n\n' : '')
       + `Zona de ${f(r.ancho)} × ${f(r.fondo)} m.\n` + (r.tipo === 'estático' ? 'Es pequeña: usaremos el modo estático, con todo al alcance de la mano.' : `Distribución ${r.tipo}.`)
       + '\n\nGatillo: Confirmar\nB: Repetir');

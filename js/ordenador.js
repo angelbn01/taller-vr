@@ -1,5 +1,5 @@
 // Modo ordenador: unas Quest 2 simuladas que se manejan con ratón y teclado. Mismo juego, mismas manos.
-export const AYUDA_ORDENADOR = 'WASD: andar · Botón derecho y arrastrar: mirar · Ratón: mano derecha · Rueda: acercar o alejar la mano · Clic: gatillo · Espacio: coger (mantener) · F: foto · Q: subir la tablet · B: botón B';
+export const AYUDA_ORDENADOR = 'WASD: andar · Botón derecho y arrastrar: mirar · Ratón: mano derecha · Rueda: acercar o alejar la mano · Clic: gatillo, sirve para todo · Q: subir la tablet';
 
 export async function simularGafas() {
   if (window.gafas) return window.gafas;

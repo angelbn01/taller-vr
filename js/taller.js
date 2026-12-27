@@ -80,16 +80,25 @@ let modelo = null, logo = null;
 export async function cargarRecursos() {
   if (!logo) { const i = new Image(); i.src = 'img/logo.png'; await i.decode(); logo = i; }
   if (modelo) return;
-  const b = await (await fetch('modelos/marta.bin')).arrayBuffer(), n = new DataView(b).getUint32(0, true), indice = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
-  modelo = {};
-  for (const [id, { v, t, d }] of Object.entries(indice)) {
+  const nuevo = {}, imagen = async (u) => { const i = new Image(); i.src = u; await i.decode(); return i; };
+  const [, , foto, brillo] = await Promise.all([leer('modelos/marta.bin', nuevo), leer('modelos/coche.bin', nuevo), imagen('modelos/coche.jpg'), imagen('modelos/coche_brillo.jpg')]);
+  const tex = (i) => Object.assign(new THREE.Texture(i), { anisotropy: 4, needsUpdate: true }), map = tex(foto); map.colorSpace = THREE.SRGBColorSpace;
+  matCoche = new THREE.MeshPhongMaterial({ map, specularMap: tex(brillo), envMap: reflejos(), combine: THREE.MixOperation, reflectivity: 0.42, specular: '#8a8f94', shininess: 45 }); matCoche.userData.comun = true;
+  modelo = nuevo;
+}
+async function leer(url, destino) { // formato común de generar_marta.py y generar_coche.py
+  const b = await (await fetch(url)).arrayBuffer(), n = new DataView(b).getUint32(0, true), indice = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
+  for (const [id, { v, t, d, uv }] of Object.entries(indice)) {
     let o = 4 + n + d; const g = new THREE.BufferGeometry(); g.userData.comun = true;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 12)), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b.slice(o, o += v * 4)), 4, true));
-    const s = new Uint8Array(b.slice(o, o += v * 4)), c = new Float32Array(v * 3), k = new THREE.Color();
-    for (let i = 0; i < v; i++) { k.setRGB(s[i * 4] / 255, s[i * 4 + 1] / 255, s[i * 4 + 2] / 255, THREE.SRGBColorSpace); c.set([k.r, k.g, k.b], i * 3); }
-    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.slice(o, o + t * 6)), 1));
-    modelo[id] = g;
+    if (uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 8)), 2));
+    else {
+      const s = new Uint8Array(b.slice(o, o += v * 4)), c = new Float32Array(v * 3), k = new THREE.Color();
+      for (let i = 0; i < v; i++) { k.setRGB(s[i * 4] / 255, s[i * 4 + 1] / 255, s[i * 4 + 2] / 255, THREE.SRGBColorSpace); c.set([k.r, k.g, k.b], i * 3); }
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    }
+    g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.slice(o, o + t * 6)), 1)); destino[id] = g;
   }
 }
 function marta() {
@@ -123,64 +132,70 @@ function chapa(x, w, h) { // chapa negra ondulada de la fachada
 }
 
 // ---------- Coche ----------
-const RY = 0.32, ELEVADO = 0.83; // radio de la rueda y altura del elevador
+const RY = 0.36, ELEVADO = 0.79, ANCHO = 0.11; // radio de la rueda, altura del elevador y media anchura del neumático
+let matCoche = null;
+function reflejos() { // nave con tubos de luz, para el brillo de la pintura
+  const t = new THREE.CubeTexture(['lado', 'lado', 'techo', 'suelo', 'lado', 'lado'].map(lienzoCara)); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t;
+}
+function lienzoCara(tipo) {
+  const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), x = c.getContext('2d');
+  if (tipo === 'lado') { const g = x.createLinearGradient(0, 0, 0, 64); g.addColorStop(0, '#f4f6f8'); g.addColorStop(0.42, '#c3c8cd'); g.addColorStop(0.5, '#6d7277'); g.addColorStop(0.56, '#3d4045'); g.addColorStop(1, '#25272a'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
+  else { x.fillStyle = tipo === 'techo' ? '#b9bec3' : '#2c2e31'; x.fillRect(0, 0, 64, 64); if (tipo === 'techo') { x.fillStyle = '#ffffff'; for (const a of [8, 28, 48]) x.fillRect(a, 6, 8, 52); } }
+  return c;
+}
+function llanta(m, x, y, z, s) { // cinco radios dobles; s = lado hacia el que mira
+  m.add(cilZ(0.252, ANCHO * 1.9, 36, 0.252, true), '#6f747a', x, y, z).add(new THREE.TorusGeometry(0.245, 0.011, 8, 40), '#dfe2e5', x, y, z + s * 0.094);
+  for (let i = 0; i < 5; i++) for (const k of [-1, 1]) {
+    const a = (i / 5) * Math.PI * 2 + 0.3 + k * 0.17, b = (i / 5) * Math.PI * 2 + 0.3 + k * 0.34; // de cerca del buje hacia fuera, abriéndose
+    const x0 = Math.cos(b) * 0.07, y0 = Math.sin(b) * 0.07, x1 = Math.cos(a) * 0.243, y1 = Math.sin(a) * 0.243, g = Math.atan2(y1 - y0, x1 - x0), l = Math.hypot(x1 - x0, y1 - y0);
+    m.add(caja(l, 0.024, 0.02), '#d3d7db', x + (x0 + x1) / 2, y + (y0 + y1) / 2, z + s * 0.08, 0, 0, g).add(caja(l, 0.034, 0.012), '#4b4f55', x + (x0 + x1) / 2, y + (y0 + y1) / 2, z + s * 0.066, 0, 0, g);
+  }
+  m.add(cilZ(0.08, 0.034, 24), '#b4b9be', x, y, z + s * 0.072).add(cilZ(0.03, 0.012, 20), C.negro, x, y, z + s * 0.093);
+}
+const flancos = () => new THREE.LatheGeometry([[0.246, -0.088], [0.262, -0.106], [0.29, -0.113], [RY - 0.03, -0.111], [RY - 0.008, -0.103], [RY, -0.09]].map(([r, y]) => new THREE.Vector2(r, y)), 44).rotateX(Math.PI / 2);
 function coche(xColumna) {
-  const g = new THREE.Group(), gris = '#a4a9ae', m = new Mezcla(), s = new THREE.Shape();
-  s.moveTo(-0.8, 0.24).lineTo(-0.85, 0.5).quadraticCurveTo(-0.84, 0.7, -0.62, 0.76).lineTo(0.42, 0.94).lineTo(3.24, 0.99).quadraticCurveTo(3.37, 0.95, 3.38, 0.6).lineTo(3.33, 0.27).lineTo(2.94, 0.22);
-  s.absarc(2.55, RY, 0.395, -0.25, Math.PI + 0.25, false); s.lineTo(0.4, 0.2); s.absarc(0, RY, 0.42, -0.28, Math.PI + 0.2, false); s.closePath();
-  m.add(new THREE.ExtrudeGeometry(s, { depth: 1.64, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 14 }), gris, 0, 0, -1.76);
-  const v = new THREE.Shape(); v.moveTo(0.4, 0.92).lineTo(1.12, 1.4).lineTo(2.5, 1.43).lineTo(3.2, 0.97).closePath();
-  m.add(new THREE.ExtrudeGeometry(v, { depth: 1.36, bevelEnabled: false }), '#25292e', 0, 0, -1.62);
-  m.add(caja(1.5, 0.06, 1.4), gris, 1.82, 1.445, -0.94);
-  const p = (x1, y1, x2, y2, z) => { const l = Math.hypot(x2 - x1, y2 - y1); m.add(caja(l, 0.07, 0.05), gris, (x1 + x2) / 2, (y1 + y2) / 2, z, 0, 0, Math.atan2(y2 - y1, x2 - x1)); };
-  for (const z of [-0.255, -1.625]) { p(0.4, 0.94, 1.12, 1.42, z); p(2.5, 1.44, 3.18, 1, z); p(1.8, 0.98, 1.8, 1.43, z); }
-  const lado = -0.085;
-  for (const x of [0.72, 1.8, 2.3]) m.add(caja(0.012, 0.6, 0.01), '#70757a', x, 0.64, lado);
-  for (const x of [1.6, 2.15]) m.add(caja(0.16, 0.03, 0.03), '#8b9095', x, 0.83, lado);
-  m.add(caja(0.12, 0.13, 0.2), gris, 0.82, 1.02, 0.0).add(caja(1.66, 0.05, 0.02), '#5b6066', 1.28, 0.29, -0.09);
-  m.add(caja(0.05, 0.13, 0.36), '#f4f6f8', -0.78, 0.63, -0.3).add(caja(0.05, 0.13, 0.36), '#f4f6f8', -0.78, 0.63, -1.58).add(caja(0.03, 0.16, 0.8), '#2a2d31', -0.86, 0.45, -0.94).add(caja(0.04, 0.16, 0.25), '#a8322c', 3.36, 0.78, -0.28);
-  // Interior del paso de rueda, amortiguador y ruedas de decorado
-  m.add(caja(0.86, 0.6, 1.1), '#1b1c1f', 0, 0.52, -1.0).add(cil(0.035, 0.45, 10), '#54595f', 0.02, 0.62, -0.36).add(cilZ(0.03, 0.4), '#3a3d41', 0, RY, -0.38);
-  for (const [x, z] of [[2.55, -0.2], [2.55, -1.66], [0, -1.66]]) m.add(cilZ(RY, 0.2, 24), '#202124', x, RY, z).add(cilZ(0.21, 0.21, 16), '#8b9095', x, RY, z);
-  const chasis = m.malla(); g.add(chasis);
+  const g = new THREE.Group(), m = new Mezcla();
+  g.add(new THREE.Mesh(modelo.coche, matCoche));
+  // Paso de rueda, amortiguador y ruedas de decorado
+  for (const x of [0, 2.95]) m.add(caja(0.86, 0.5, 0.8), '#141518', x, 0.55, -0.97);
+  m.add(cil(0.035, 0.42, 12), '#54595f', 0.02, 0.62, -0.46).add(new THREE.TorusGeometry(0.055, 0.009, 6, 16).rotateX(Math.PI / 2), '#8b2f2a', 0.02, 0.6, -0.46).add(new THREE.TorusGeometry(0.055, 0.009, 6, 16).rotateX(Math.PI / 2), '#8b2f2a', 0.02, 0.66, -0.46).add(new THREE.TorusGeometry(0.055, 0.009, 6, 16).rotateX(Math.PI / 2), '#8b2f2a', 0.02, 0.72, -0.46).add(cilZ(0.03, 0.34), '#3a3d41', 0, RY, -0.42);
+  const goma = flancos();
+  for (const [x, z, s] of [[2.95, -0.17, 1], [2.95, -1.77, -1], [0, -1.77, -1]]) { m.add(goma, '#1d1e20', x, RY, z).add(goma, '#1d1e20', x, RY, z, 0, Math.PI).add(cilZ(RY, 0.18, 44, RY, true), '#232427', x, RY, z).add(cilZ(0.17, 0.02, 24), '#8d9297', x, RY, z + s * 0.02).add(cilZ(0.24, 0.02, 24), '#101113', x, RY, z - s * 0.03); llanta(m, x, RY, z, s); }
+  g.add(m.malla({ side: THREE.DoubleSide }));
+  // Volumen sencillo e invisible: basta para saber si la chapa tapa la foto
+  const v = new Mezcla(); v.add(caja(0.33, 0.7, 1.86), C.negro, -0.63, 0.62, -0.97).add(caja(0.94, 0.26, 1.86), C.negro, 0, 0.96, -0.97).add(caja(3.3, 1.2, 1.86), C.negro, 2.14, 0.9, -0.97);
+  const chasis = v.malla(); chasis.visible = false; g.add(chasis);
   // Brazos del elevador, suben con el coche
   const b = new Mezcla();
-  for (const z of [0.12, -2.0]) b.add(caja(0.3, 0.3, 0.2), C.negro, xColumna, 0.16, z).add(caja(1.1, 0.1, 0.12), C.negro, xColumna - 0.45, 0.12, z < -1 ? -1.8 : -0.12).add(caja(1.1, 0.1, 0.12), C.negro, xColumna + 0.55, 0.12, z < -1 ? -1.8 : -0.12);
+  for (const z of [0.12, -2.0]) b.add(caja(0.3, 0.3, 0.2), C.negro, xColumna, 0.16, z).add(caja(1.1, 0.1, 0.12), C.negro, xColumna - 0.45, 0.19, z < -1 ? -1.78 : -0.14).add(caja(1.1, 0.1, 0.12), C.negro, xColumna + 0.55, 0.19, z < -1 ? -1.78 : -0.14);
   g.add(b.malla());
   return { grupo: g, chasis };
 }
 
 // ---------- Rueda, freno ----------
+const PISADA = ANCHO * 1.7, FILAS = [44, 128, 212], SURCOS = FILAS.map((y) => (0.5 - y / 256) * PISADA); // surcos en el dibujo (de 256) y su sitio en la rueda: los círculos salen de aquí
 function rueda() {
-  const g = new THREE.Group(), R = RY, A = 0.1025;
-  const banda = lienzo(256, 128, (x) => { // v=0 cara interior (gastada), v=1 cara exterior
-    x.fillStyle = '#2b2c2f'; x.fillRect(0, 0, 256, 128);
+  const g = new THREE.Group(), R = RY;
+  const banda = lienzo(512, 256, (x) => { // arriba, cara exterior; abajo, interior (gastada)
+    x.fillStyle = '#2b2c2f'; x.fillRect(0, 0, 512, 256);
+    const d = x.createLinearGradient(0, 150, 0, 256); d.addColorStop(0, '#2f3033'); d.addColorStop(0.35, '#57585b'); d.addColorStop(1, '#6b6c6f'); x.fillStyle = d; x.fillRect(0, 150, 512, 106);
     x.fillStyle = '#0a0a0b';
-    for (const y of [18, 44, 70]) x.fillRect(0, y, 256, 7);
-    for (let i = 0; i < 8; i++) { x.save(); x.translate(i * 32, 0); x.transform(1, 0, 0.35, 1, 0, 0); x.fillRect(0, 0, 5, 16); x.fillRect(10, 27, 4, 15); x.fillRect(4, 53, 4, 15); x.restore(); }
-    const d = x.createLinearGradient(0, 80, 0, 128); d.addColorStop(0, '#3a3b3e'); d.addColorStop(0.35, '#5c5d60'); d.addColorStop(1, '#6b6c6f');
-    x.fillStyle = d; x.fillRect(0, 82, 256, 46); // zona gastada, casi lisa
-    x.fillStyle = '#4c4d50'; x.fillRect(0, 98, 256, 3); for (let i = 0; i < 8; i++) x.fillRect(i * 32 + 6, 84, 2, 40);
+    for (let i = 0; i < 8; i++) { x.save(); x.translate(i * 64, 0); x.transform(1, 0, 0.35, 1, 0, 0); x.fillRect(0, 0, 9, 30); x.fillRect(20, 60, 7, 26); x.fillRect(48, 88, 6, 24); x.fillRect(10, 146, 6, 20); x.restore(); }
+    FILAS.forEach((y, i) => { x.fillStyle = i === 2 ? '#38393c' : '#070708'; x.fillRect(0, y - 8, 512, 16); x.fillStyle = i === 2 ? '#7b7c80' : '#45474b'; x.fillRect(0, y - 10, 512, 2); x.fillRect(0, y + 8, 512, 2); });
   });
-  banda.wrapS = THREE.RepeatWrapping; banda.repeat.x = 9;
-  const pisada = new THREE.Mesh(cilZ(R, A * 1.8, 48, R, true), lambert('#ffffff', { map: banda }));
-  const perfil = [[0.205, -A], [0.25, -A], [R - 0.02, -A + 0.002], [R, -A * 0.9]].map(([r, y]) => new THREE.Vector2(r, y));
-  const flanco = new THREE.LatheGeometry(perfil, 40).rotateX(Math.PI / 2);
-  const m = new Mezcla();
-  m.add(flanco, '#1d1e20', 0, 0, 0, Math.PI).add(flanco, '#1d1e20');
-  m.add(cilZ(0.207, A * 1.95, 32, 0.207, true), '#878c92').add(new THREE.TorusGeometry(0.2, 0.01, 6, 32), '#d5d8db', 0, 0, 0.09);
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.3; m.add(caja(0.16, 0.042, 0.022), '#c6cacf', Math.cos(a) * 0.13, Math.sin(a) * 0.13, 0.076, 0, 0, a); }
-  m.add(cilZ(0.078, 0.03, 20), '#b4b9be', 0, 0, 0.072).add(cilZ(0.026, 0.012, 16), C.negro, 0, 0, 0.092);
-  const resto = m.malla({ side: THREE.DoubleSide });
-  g.add(pisada, resto);
-  // Tres puntos de medida en el borde delantero (-x), de fuera a dentro
-  const puntos = [['exterior', 0.068], ['centro', 0], ['interior', -0.068]].map(([id, z]) => {
-    const o = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0025, 6, 20).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.interfaz }));
-    o.position.set(-R - 0.002, 0, z); o.userData = { id }; g.add(o); return o;
+  banda.wrapS = THREE.RepeatWrapping; banda.repeat.x = 6;
+  const pisada = new THREE.Mesh(cilZ(R, PISADA, 56, R, true), lambert('#ffffff', { map: banda }));
+  const goma = flancos(), m = new Mezcla();
+  m.add(goma, '#1d1e20', 0, 0, 0, 0, Math.PI).add(goma, '#1d1e20'); llanta(m, 0, 0, 0, 1);
+  const resto = m.malla({ side: THREE.DoubleSide }); g.add(pisada, resto);
+  // Tres puntos de medida en el borde delantero (-x), cada uno centrado en su surco
+  const puntos = ['exterior', 'centro', 'interior'].map((id, i) => {
+    const o = new THREE.Mesh(new THREE.TorusGeometry(0.014, 0.0026, 8, 28).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.interfaz }));
+    o.position.set(-R - 0.002, 0, SURCOS[i]); o.userData = { id }; g.add(o); return o;
   });
-  const tuercas = [], mat = lambert('#6f757b');
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.93, t = new THREE.Mesh(cilZ(0.011, 0.03, 6), mat); t.position.set(Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.094); g.add(t); tuercas.push(t); }
-  return { grupo: g, pisada, resto, puntos, tuercas };
+  const tuercas = [];
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.93, t = new THREE.Mesh(cilZ(0.011, 0.03, 6), lambert('#6f757b')); t.position.set(Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.096); g.add(t); tuercas.push(t); }
+  return { grupo: g, pisada, resto, puntos, tuercas, R, SURCOS };
 }
 
 function freno(mm) {
@@ -201,7 +216,7 @@ function freno(mm) {
   const otro = material.clone(); otro.position.z *= -1; p.add(material, otro);
   const punto = new THREE.Object3D(); punto.position.set(0.148, 0, D + e / 2);
   const chapa = new THREE.Object3D(); chapa.position.set(0.148, 0.056, D + e + 0.0025);
-  const anillo = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0018, 6, 20).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.interfaz })); anillo.position.copy(punto.position).x += 0.004;
+  const anillo = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0018, 6, 20).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.interfaz })); anillo.position.copy(punto.position).x += 0.016; // por delante de la pinza, para que se vea entero
   p.add(punto, chapa, anillo); g.add(p);
   return { grupo: g, pinza: p, material, punto, chapa, anillo };
 }
@@ -269,12 +284,13 @@ export function crearTaller(zona, caso) {
   const c = coche(xc); c.grupo.position.z = 0.1; g.add(c.grupo); // la chapa queda justo en el lado marcado
   const buje = new THREE.Group(); buje.position.set(0, RY, -0.17); buje.rotation.y = THREE.MathUtils.degToRad(35); c.grupo.add(buje);
   const r = rueda(), f = freno(caso.pastilla); buje.add(r.grupo, f.grupo);
-  const sc = sombra(4.8, 2.6); sc.position.set(1.25, 0.004, -0.95); g.add(sc);
+  const sc = sombra(5.6, 2.9); sc.position.set(1.5, 0.004, -0.95); g.add(sc);
 
   // Dentro de la zona: carro a la derecha y soporte atrás a la izquierda, siempre al alcance
   const car = new THREE.Group(); car.position.set(THREE.MathUtils.clamp(w / 2 - 0.3, 0.44, 0.95), 0, 0.42); car.rotation.y = -0.25; car.add(carro(), sombra(0.9, 0.7)); g.add(car);
   const so = new THREE.Group(); so.position.set(-THREE.MathUtils.clamp(w / 2 - 0.32, 0.42, 0.9), 0, THREE.MathUtils.clamp(d - 0.32, 0.85, 1.4)); so.rotation.y = Math.PI - 0.5; so.add(soporte(), sombra(0.9, 0.7)); g.add(so);
   const hueco = new THREE.Object3D(); hueco.position.set(0, 0.36 + RY + 0.02, 0); so.add(hueco);
+  const aro = new THREE.Mesh(new THREE.TorusGeometry(RY + 0.03, 0.009, 8, 48), new THREE.MeshBasicMaterial({ color: C.interfaz })); aro.visible = false; hueco.add(aro); // dónde va la rueda
 
   const cosas = {}, casas = { medidor: [-0.17, 0.905, -0.06, 0.3], pistola: [0.0, 0.98, -0.02, 0.2], galga: [0.16, 0.9, -0.06, -0.3] };
   for (const h of herramientas()) cosas[h.id] = h;
@@ -287,7 +303,7 @@ export function crearTaller(zona, caso) {
 
   const m = marta(); m.position.set(3.7, 0, 1.55); m.rotation.y = -Math.PI / 2 - 0.25; g.add(m);
 
-  return { grupo: g, sala, coche: c, columnas: xc, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, cosas, marta: m, ELEVADO };
+  return { grupo: g, sala, coche: c, columnas: xc, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, aro, cosas, marta: m, ELEVADO };
 }
 
 // Rejilla amarilla que aparece al acercarse al borde de la zona.

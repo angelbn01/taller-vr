@@ -86,7 +86,8 @@ export class Tablet {
     this.caja(DX, 160, DW, 420, C.blanco); let y = 216;
     for (const [a, b] of [['Clienta', ORDEN.clienta], ['Vehículo', ORDEN.vehiculo], ['Kilómetros', ORDEN.km], ['Trabajo', ORDEN.motivo]]) { this.texto(a, DX + 28, y, { t: 27, p: 400, c: GRIS }); y = this.texto(b, DX + 200, y, { t: 30, max: DW - 225 }) + 18; }
     this.texto(ORDEN.nota, DX + 28, y + 8, { t: 27, p: 400, max: DW - 56 });
-    this.boton('empezar', 'Empezar revisión', DX, 610, DW, 110);
+    this.boton('empezar', 'Empezar revisión', DX, 590, DW - 300, 110); this.boton('zona', 'Cambiar zona', DX + DW - 286, 590, 286, 110);
+    if (!this.e.aviso) this.texto('Solo necesitas un botón: el gatillo, bajo tu dedo índice. Apunta y apriétalo.', DX, 750, { t: 30, max: DW, alto: 40 });
   }
   _medir() {
     this.titulo('Medir el neumático', INSTRUCCIONES.medir);
@@ -141,15 +142,16 @@ export class Tablet {
   pulsar() { // true si la pulsación era para la tablet
     if (!this.punto) return false;
     const b = this.botones.find((k) => k.id === this.sobre);
-    if (b?.arrastra) { this.arrastre = { id: b.id, ...this.punto }; this.sucia = true; } else if (b) this.alPulsar?.(b.id);
+    if (b?.arrastra) { this.arrastre = { id: b.id, ...this.punto, x0: this.punto.x }; this.sucia = true; } else if (b) this.alPulsar?.(b.id);
     return true;
   }
   soltar() {
     if (!this.arrastre) return;
-    const { id, x } = this.arrastre; this.arrastre = null; this.sucia = true;
+    const { id, x, x0 } = this.arrastre, estaba = (this.e.dentro || []).includes(id), quiere = Math.abs(x - x0) < 80 ? !estaba : x > DX + DW / 2; // un toque lo pasa de lado
+    this.arrastre = null; this.sucia = true;
     const dentro = (this.e.dentro || []).filter((k) => k !== id);
-    if (x > DX + DW / 2) dentro.push(id);
-    this.poner({ dentro }); this.alMover?.(id, x > DX + DW / 2);
+    if (quiere) dentro.push(id);
+    this.poner({ dentro }); this.alMover?.(id, quiere);
   }
 
   // ---------- Cámara ----------
@@ -182,6 +184,6 @@ export class Tablet {
   congelar(id) { this.visor.material.map = id ? this.fotos[id].texture : this.vista.texture; }
   _render(renderer, escena, destino) {
     const xr = renderer.xr.enabled, antes = renderer.getRenderTarget(); renderer.xr.enabled = false; this.grupo.visible = false; const sil = this.fuera?.visible; if (this.fuera) this.fuera.visible = false;
-    renderer.setRenderTarget(destino); renderer.clear(); renderer.render(escena, this.camara); renderer.setRenderTarget(antes); renderer.xr.enabled = xr; this.grupo.visible = true; if (this.fuera) this.fuera.visible = sil;
+    try { renderer.setRenderTarget(destino); renderer.clear(); renderer.render(escena, this.camara); } finally { renderer.setRenderTarget(antes); renderer.xr.enabled = xr; this.grupo.visible = true; if (this.fuera) this.fuera.visible = sil; }
   }
 }

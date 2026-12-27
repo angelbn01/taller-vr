@@ -46,11 +46,11 @@ for (const i of [0, 1]) {
     if (!m.grupo.parent) { m.grupo.add(guante(lado === 'right')); escena.add(m.grupo); }
     Object.assign(m, { rayo: r, agarre: a, gamepad: data.gamepad }); m.grupo.visible = true; manos[lado] = m; porIndice[i] = m;
   });
-  r.addEventListener('disconnected', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) { soltarGatillo(); soltarObjeto(); } m.grupo.visible = false; porIndice[i] = null; });
-  r.addEventListener('selectstart', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra()) hacerFoto(); });
+  r.addEventListener('disconnected', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) { soltarGatillo(); devolver(); } m.grupo.visible = false; porIndice[i] = null; });
+  r.addEventListener('selectstart', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra() && fase?.startsWith('foto')) pideFoto = true; });
   r.addEventListener('selectend', () => { if (porIndice[i] === buena()) soltarGatillo(); });
-  r.addEventListener('squeezestart', () => { if (porIndice[i] && porIndice[i] === buena()) coger(); });
-  r.addEventListener('squeezeend', () => { if (porIndice[i] === buena()) soltarObjeto(); });
+  r.addEventListener('squeezestart', () => { if (porIndice[i] && porIndice[i] === buena()) gatillo(); }); // el botón lateral hace lo mismo, por si aprietan ese
+  r.addEventListener('squeezeend', () => { if (porIndice[i] === buena()) soltarGatillo(); });
 }
 function moverManos() {
   const e = new V();
@@ -80,8 +80,8 @@ const CERO = new V(), QUIETO = new THREE.Quaternion();
 // ---------- Partida ----------
 const tablet = new Tablet(); tablet.grupo.visible = false; escena.add(tablet.grupo);
 let inclCambiada = false, inclinacion = Number(localStorage.getItem('rodi.inclinacion') ?? -0.85);
-let T = null, rejilla, zonaR, sueloY = 0, caso, partida, fase = null, sujeto = null, apretado = false, nacer = -1, congelado = 0;
-let ocio = 0, pistaVista = false, pista = null, contacto = { id: null, t: 0, hecho: false }, tuerca = { o: null, t: 0 }, ultimoError = 0, brillos = [];
+let T = null, rejilla, zonaR, sueloY = 0, caso, partida, fase = null, sujeto = null, nacer = -1, congelado = 0;
+let pideFoto = false, ocio = 0, pistaVista = false, pista = null, contacto = { id: null, t: 0, hecho: false }, tuerca = { o: null, t: 0 }, ultimoError = 0, brillos = [];
 const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, fin: 8 };
 const fantasma = guante(true); fantasma.material = new THREE.MeshBasicMaterial({ color: C.interfaz, transparent: true, opacity: 0.45, depthWrite: false }); fantasma.visible = false; escena.add(fantasma);
 
@@ -102,20 +102,22 @@ function elegirCaso() {
   if (u !== null) do i = Math.floor(Math.random() * CASOS.length); while (i === Number(u) && CASOS.length > 1);
   localStorage.setItem('rodi.ultimoCaso', i); return i;
 }
-function liberar(g) { g.traverse((o) => { if (!o.geometry?.userData.comun) o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
+function liberar(g) { g.traverse((o) => { if (!o.geometry?.userData.comun) o.geometry?.dispose(); if (o.material && !o.material.userData.comun) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
 
 function montar(r, suelo) {
   zonaR = r; sueloY = suelo; cartel.visible = false;
-  if (T && fase) return recolocar(); // las gafas se recentraron a mitad: se conserva lo hecho
-  nuevaPartida();
+  if (T && fase === 'orden') { fase = null; nuevaPartida(caso); } else if (T && fase) recolocar(); else nuevaPartida();
+  if (zona.fuera) avisoZona = true;
 }
-function nuevaPartida() {
-  if (T) { soltarObjeto(); liberar(T.grupo); }
-  const i = elegirCaso(); caso = CASOS[i]; anims = [];
+let avisoZona = false;
+function nuevaPartida(mismo) {
+  if (T) { devolver(); anims = []; liberar(T.grupo); }
+  const i = mismo ? CASOS.indexOf(mismo) : elegirCaso(); caso = CASOS[i]; anims = [];
   T = crearTaller(zonaR, caso); T.grupo.position.y = sueloY; escena.add(T.grupo); ponerRejilla();
   partida = { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), caso: i + 1, examen: opciones.examen, inicio: performance.now(), medidas: {}, pastilla: null, fotos: { neumatico: 0, pastilla: 0 }, fallosUrgencia: { neumatico: 0, pastilla: 0 }, etiquetas: {}, fallosHerramienta: 0 };
   Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, aviso: null });
   T.rueda.puntos.forEach((p) => { p.visible = false; }); T.freno.anillo.visible = false;
+  renderer.compile(escena, camara); // evita el tirón de la primera vez que aparece cada cosa
   nacer = 0; fase = 'nacer'; tablet.grupo.visible = false; nacimiento(0);
 }
 function ponerRejilla() {
@@ -144,7 +146,7 @@ function error(voz, texto = VOZ[voz]) {
   ultimoError = performance.now(); sonido.mal(); vibrar(buena(), 0.3, 160); hablar(voz); avisar(texto, 'mal'); return true;
 }
 function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anterior
-  fase = f; leer = 0; progreso(); apuntar(); contacto = { id: null, t: 0 };
+  devolver(); pideFoto = false; fase = f; leer = 0; progreso(); apuntar(); contacto = { id: null, t: 0 };
   const voz = { tornillos: 'quitar', rueda: 'coge_rueda' }[f] || f; if (VOZ[voz]) hablar(voz, tras);
   const p = { paso: PASO[f], modo: f }; if (!tras) p.aviso = null;
   if (f.startsWith('foto')) Object.assign(p, { modo: 'foto', titulo: f === 'foto_neumatico' ? 'Foto del neumático' : 'Foto de la pastilla', instr: INSTRUCCIONES[f] });
@@ -165,48 +167,64 @@ function resaltar() {
 }
 
 // ---------- Coger y soltar ----------
-function coger() {
-  if (sujeto || !T || !fase || fase === 'nacer' || zona.activa) return;
-  const m = buena(), alcance = zonaR.tipo === 'estático' ? 0.24 : 0.17; let mejor = null, d0 = alcance;
-  for (const o of Object.values(T.cosas)) { const d = wp(o.grupo).distanceTo(m.posicion); if (d < d0) { d0 = d; mejor = o; } }
-  if (!mejor && fase === 'rueda' && wp(T.rueda.grupo).distanceTo(m.posicion) < 0.42) { sujeto = { rueda: true, grupo: T.rueda.grupo }; m.grupo.attach(T.rueda.grupo); sonido.coger(); vibrar(m, 0.8, 120); return progreso(); }
-  if (!mejor) return;
-  sujeto = mejor; anims = anims.filter((a) => a.o !== mejor.grupo);
-  llevar(mejor.grupo, m.grupo, new V(0, 0, mejor.tipo ? -0.05 : -0.03), QUIETO, 0.12); sonido.coger(); vibrar(m, 0.4, 40); ocio = 0;
-}
-function soltarObjeto() {
-  const s = sujeto; if (!s) return; sujeto = null; tuerca = { o: null, t: 0 };
-  if (s.rueda) {
-    if (wp(s.grupo).distanceTo(wp(T.hueco)) < 0.5) {
-      llevar(s.grupo, T.hueco, CERO.clone(), QUIETO.clone(), 0.3, () => sonido.posar()); acierto(); T.freno.grupo.visible = true; ir('pastilla');
-    } else { llevar(s.grupo, T.buje, CERO.clone(), QUIETO.clone(), 0.4); error('rueda_mal'); }
-    return;
+// Un solo gesto para todo: apuntar (o acercar la mano) y apretar el gatillo.
+const cosasDe = () => ({ medir: ['medidor', 'pistola', 'galga'], tornillos: ['medidor', 'pistola', 'galga'], pastilla: ['medidor', 'pistola', 'galga'], urgencia: ['verde', 'ambar', 'rojo'] }[fase] || []).map((k) => T.cosas[k]).concat(fase === 'rueda' ? [{ rueda: true, grupo: T.rueda.grupo, malla: T.rueda.resto }] : []);
+const angulo = (m, p) => p.clone().sub(m.posicion).angleTo(m.direccion);
+function buscar(m) { // lo que está junto a la mano o, si no, lo que se señala
+  let mejor = null, nota = Infinity;
+  for (const o of cosasDe()) {
+    if (o === sujeto || (o.rueda && sujeto?.rueda)) continue;
+    const p = wp(o.grupo), d = p.distanceTo(m.posicion), cerca = d < (o.rueda ? 0.45 : 0.17), a = angulo(m, p);
+    if (!cerca && (d > 2.5 || a > Math.max(0.12, Math.atan(o.rueda ? 0.36 / d : 0.07 / d)))) continue;
+    const n = cerca ? d - 10 : a; if (n < nota) { nota = n; mejor = o; }
   }
-  if (s.tipo === 'etiqueta' && fase === 'urgencia') pegar(s);
-  llevar(s.grupo, s.casa, CERO.clone(), QUIETO.clone(), 0.35);
+  return mejor;
 }
-function pegar(s) {
-  const p = wp(s.grupo), enRueda = p.distanceTo(wp(T.rueda.grupo)) < 0.42, enPastilla = p.distanceTo(wp(T.freno.punto)) < 0.2;
-  const que = enPastilla ? 'pastilla' : enRueda ? 'neumatico' : null; if (!que || partida.etiquetas[que]) return;
+function tomar(o) {
+  devolver(); const m = buena(); sujeto = o;
+  if (o.rueda) llevar(o.grupo, m.grupo, new V(0, -0.05, -0.4), QUIETO, 0.3); else llevar(o.grupo, m.grupo, new V(0, 0, o.tipo ? -0.05 : -0.03), QUIETO, 0.18);
+  sonido.coger(); vibrar(m, 0.6, 70); progreso();
+}
+function devolver() { // cada cosa vuelve sola a su sitio
+  const s = sujeto; if (!s) return; sujeto = null; tuerca = { o: null, t: 0 }; if (!T) return;
+  llevar(s.grupo, s.rueda ? T.buje : s.casa, CERO.clone(), QUIETO.clone(), 0.35);
+}
+function dejarRueda() { // al acercarla al soporte se coloca sola
+  if (!sujeto?.rueda) return;
+  const a = wp(sujeto.grupo), b = wp(T.hueco); if (Math.hypot(a.x - b.x, a.z - b.z) > 0.5 || Math.abs(a.y - b.y) > 0.9) return;
+  const g = sujeto.grupo; sujeto = null; llevar(g, T.hueco, CERO.clone(), QUIETO.clone(), 0.35, () => sonido.posar()); acierto(); ir('pastilla');
+}
+function dondePegar(m, tocando) { // pieza que se toca con la etiqueta o que se señala con la mano
+  const p = wp(sujeto.grupo), r = wp(T.rueda.grupo), f = wp(T.freno.punto), libre = (k) => !partida.etiquetas[k];
+  if (libre('pastilla') && (p.distanceTo(f) < 0.13 || (!tocando && f.distanceTo(m.posicion) < 2.5 && angulo(m, f) < Math.max(0.1, Math.atan(0.16 / f.distanceTo(m.posicion)))))) return 'pastilla';
+  if (libre('neumatico') && (p.distanceTo(r) < 0.28 || (!tocando && r.distanceTo(m.posicion) < 2.5 && angulo(m, r) < Math.atan(0.38 / r.distanceTo(m.posicion))))) return 'neumatico';
+  return null;
+}
+function pegar(que) {
+  const s = sujeto; devolver();
   const bien = que === 'pastilla' ? urgenciaPastilla(caso.pastilla) : urgenciaNeumatico(Math.min(caso.exterior, caso.centro, caso.interior));
   if (s.id !== bien) { partida.fallosUrgencia[que]++; ultimoError = 0; return error('urgencia_mal'); }
   const e = etiqueta(s.id); // se queda pegada donde se ve bien
-  if (que === 'pastilla') { e.grupo.position.set(0.1, 0.035, 0.066); e.grupo.rotation.z = 0.35 - Math.PI; T.freno.pinza.add(e.grupo); } else { e.grupo.position.set(0, 0, 0.102); e.grupo.scale.setScalar(1.6); T.rueda.grupo.add(e.grupo); }
+  if (que === 'pastilla') { e.grupo.position.set(0.1, 0.035, 0.066); e.grupo.rotation.z = 0.35 - Math.PI; T.freno.pinza.add(e.grupo); } else { e.grupo.position.set(0, 0, 0.108); e.grupo.scale.setScalar(1.6); T.rueda.grupo.add(e.grupo); }
   partida.etiquetas[que] = s.id; acierto(); avisar(que === 'pastilla' ? 'Pastilla etiquetada' : 'Neumático etiquetado', 'bien');
-  if (partida.etiquetas.neumatico && partida.etiquetas.pastilla) { hablar('urgencia_bien'); ir('presupuesto', true); } else hablar('urgencia_bien');
+  hablar('urgencia_bien'); if (partida.etiquetas.neumatico && partida.etiquetas.pastilla) ir('presupuesto', true);
 }
 
-// ---------- Gatillos ----------
+// ---------- Gatillo: el único botón ----------
+let senalado = null;
 function gatillo() {
-  const m = buena();
-  if (zona.activa) { zona.gatillo(m); sonido.clic(); vibrar(m, 0.4, 40); return; }
-  if (fase?.startsWith('foto')) return hacerFoto();
-  apretado = true;
-  if (!sujeto && tablet.grupo.visible && tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); }
+  const m = buena(); if (!m) return;
+  if (zona.activa) { sonido.clic(); vibrar(m, 0.4, 40); zona.gatillo(m); return; }
+  if (!T || !fase || fase === 'nacer') return;
+  if (fase.startsWith('foto')) { pideFoto = true; return; }
+  if (!sujeto && tablet.punto) { if (tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); } return; }
+  if (sujeto?.tipo) { const q = dondePegar(m, false); if (q) return pegar(q); }
+  const o = buscar(m); if (o) return tomar(o);
+  if (sujeto?.rueda) avisar(VOZ.rueda_mal);
 }
-function soltarGatillo() { apretado = false; tuerca = { o: null, t: 0 }; tablet.soltar(); }
+function soltarGatillo() { tablet.soltar(); }
 tablet.alPulsar = (id) => {
-  if (id === 'empezar') { progreso(); ir('medir'); } else if (id === 'repetir') { callar(); nuevaPartida(); } else if (id === 'listo') {
+  if (id === 'empezar') { progreso(); ir('medir'); } else if (id === 'zona') marcarZona(); else if (id === 'repetir') { callar(); nuevaPartida(); } else if (id === 'listo') {
     if (!tablet.e.dentro.length) return error('presupuesto_vacio');
     partida.trabajos = [...tablet.e.dentro]; acierto(); ir('fin');
   }
@@ -218,7 +236,7 @@ const TEXTO_FOTO = { acerca: 'Acércate', aleja: 'Aléjate un poco', centra: 'C�
 function objetivoFoto() {
   if (fase === 'foto_neumatico') {
     const q = T.rueda.grupo.getWorldQuaternion(new THREE.Quaternion());
-    return { p: T.rueda.grupo.localToWorld(new V(-0.32, 0, -0.055)), n: new V(-1, 0, 0).applyQuaternion(q), obs: [T.coche.chasis, T.carro, T.soporte, buena()?.grupo].filter(Boolean) };
+    return { p: T.rueda.grupo.localToWorld(new V(-T.rueda.R, 0, T.rueda.SURCOS[2])), n: new V(-1, 0, 0).applyQuaternion(q), obs: [T.coche.chasis, T.carro, T.soporte, buena()?.grupo].filter(Boolean) };
   }
   return { p: wp(T.freno.punto), n: new V(1, 0, 0).applyQuaternion(T.freno.pinza.getWorldQuaternion(new THREE.Quaternion())), obs: [T.coche.chasis, T.carro, T.soporte, T.rueda.grupo, buena()?.grupo].filter(Boolean) };
 }
@@ -239,7 +257,7 @@ function medir(dt) {
   const p = wp(sujeto.punta), id = sujeto.id;
   if (fase === 'medir') {
     const c = T.rueda.puntos.map((o) => ({ o, d: wp(o).distanceTo(p) })).sort((a, b) => a.d - b.d)[0];
-    if (c.d > 0.028) { if (c.d > 0.045) contacto = { id: null, t: 0 }; return; }
+    if (c.d > 0.034) { if (c.d > 0.05) contacto = { id: null, t: 0 }; return; }
     if (id !== 'medidor') { if (error('no_profundidad')) partida.fallosHerramienta++; return; }
     const k = c.o.userData.id; mantener(k, dt, () => {
       if (partida.medidas[k]) return error('repetido');
@@ -248,7 +266,7 @@ function medir(dt) {
     });
   } else if (fase === 'pastilla') {
     const a = wp(T.freno.punto).distanceTo(p), b = wp(T.freno.chapa).distanceTo(p);
-    if (Math.min(a, b) > 0.026) { if (Math.min(a, b) > 0.045) contacto = { id: null, t: 0 }; return; }
+    if (Math.min(a, b) > 0.03) { if (Math.min(a, b) > 0.045) contacto = { id: null, t: 0 }; return; }
     if (id !== 'galga') { if (error('no_galga')) partida.fallosHerramienta++; return; }
     mantener(a < b ? 'material' : 'chapa', dt, () => {
       if (b <= a) { partida.fallosHerramienta++; return error('chapa'); }
@@ -262,11 +280,10 @@ function mantener(id, dt, hecho) { // medio segundo de contacto; hay que separar
   contacto.t += dt; vibrar(buena(), 0.12, 20); if (contacto.t >= 0.5) { contacto.hecho = true; hecho(); }
 }
 function aflojar(dt) {
-  if (fase !== 'tornillos' || !sujeto?.punta) return;
+  if (fase !== 'tornillos' || !sujeto?.punta) return; // gira sola al tocar el tornillo
   const p = wp(sujeto.punta), quedan = T.rueda.tuercas.filter((t) => t.visible), c = quedan.map((o) => ({ o, d: wp(o).distanceTo(p) })).sort((a, b) => a.d - b.d)[0];
-  if (!c || c.d > 0.045) { tuerca = { o: null, t: 0 }; return; }
+  if (!c || c.d > 0.05) { tuerca = { o: null, t: 0 }; return; }
   if (sujeto.id !== 'pistola') { if (error('no_afloja')) partida.fallosHerramienta++; return; }
-  if (!apretado) return;
   if (tuerca.o !== c.o) tuerca = { o: c.o, t: 0, g: 0 };
   tuerca.t += dt; c.o.rotation.z += dt * 25;
   if (tuerca.t > tuerca.g) { tuerca.g += 0.07; sonido.golpe(); vibrar(buena(), 1, 50); }
@@ -317,27 +334,44 @@ function cerrar() {
   ];
 }
 
+// ---------- Recentrado de las gafas ----------
+// Si cambian su origen, el taller se recoloca solo para seguir en el mismo sitio de la habitación.
+let miradas = [], recentrar = 0; const EJEY = new V(0, 1, 0);
+function vigilarOrigen(cabeza, giro, t) {
+  const antes = miradas.at(-1); miradas.push({ p: cabeza.clone(), g: giro, t }); if (miradas.length > 12) miradas.shift();
+  if (!recentrar || !antes) return;
+  const salto = (a, b) => a.p.distanceTo(b.p) > 0.15 || Math.abs(Math.atan2(Math.sin(b.g - a.g), Math.cos(b.g - a.g))) > 0.2;
+  let i = miradas.findLastIndex((m, k) => k && salto(miradas[k - 1], m)); // el salto puede llegar unos fotogramas antes o después del aviso
+  if (i < 1) { if (--recentrar === 0) miradas = []; return; }
+  const a = miradas[i - 1], b = miradas[i], g = b.g - a.g; recentrar = 0; miradas = miradas.slice(i);
+  const punto2 = (p) => { const y = p.y; p.sub(a.p).applyAxisAngle(EJEY, g).add(b.p); p.y = y; return p; }, dir = (d) => d.applyAxisAngle(EJEY, g);
+  if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
+  if (zonaR && !zona.activa) { punto2(zonaR.a); dir(zonaR.u); dir(zonaR.n); }
+  if (zona.activa) { zona.mover(punto2, dir); cartelPuesto = false; }
+}
+
 // ---------- Zona y sesión ----------
 const zona = new Zona(escena, rotular, montar); zona.grupo.visible = false;
 let sesion = null, modo = '', espacioLimite = null, reloj = 0, cuadro = 0;
 async function pedirLimite() {
-  espacioLimite = null; if (modo !== 'immersive-vr') return;
+  espacioLimite = null;
   try { const e = await sesion.requestReferenceSpace('bounded-floor'); if (e.boundsGeometry?.length > 2) espacioLimite = e; } catch { /* modo estacionario: se marca a mano */ }
 }
 function marcarZona(aviso) {
   cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; guiarFoto(false); rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
-  soltarObjeto(); zona.viendo = modo === 'immersive-ar'; zona.empezar(aviso); pedirLimite();
+  devolver(); zona.viendo = modo === 'immersive-ar'; zona.empezar(aviso); pedirLimite();
 }
 export const medida = { suma: 0, n: 0, peores: 0 };
 cargarRecursos().catch(() => {}); // se adelanta para entrar sin espera
 export async function entrar(m, alSalir) {
   prepararSonido(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
   const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor'] });
-  sesion = s; modo = m; reloj = 0; fallos = []; Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { sesion = null; if (!fallos.length) localStorage.removeItem(CLAVE_CAJA); callar(); soltarObjeto(); if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  sesion = s; modo = m; reloj = 0; fallos = []; cortes = []; miradas = []; recentrar = 0;
+  let tapada = 0; s.addEventListener('visibilitychange', () => { const t = performance.now(); if (s.visibilityState === 'visible') { if (tapada) cortes.push(`imagen cortada ${((t - tapada) / 1000).toFixed(0)} s (${fase || 'zona'})`); tapada = 0; reloj = 0; } else tapada ||= t; }); Object.assign(medida, { suma: 0, n: 0, peores: 0 });
+  s.addEventListener('end', () => { sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); devolver(); anims = []; if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
   await renderer.xr.setSession(s);
   try { if (s.supportedFrameRates?.includes(72)) await s.updateTargetFrameRate(72); } catch { /* frecuencia por defecto */ }
-  renderer.xr.getReferenceSpace().addEventListener('reset', () => { if (!opciones.ordenador) marcarZona('Las gafas se han recentrado. Marca la zona otra vez: no pierdes lo hecho.'); });
+  renderer.xr.getReferenceSpace().addEventListener('reset', () => { recentrar = 15; cortes.push(`recentrado (${zona.activa ? 'zona' : fase})`); });
   if (opciones.ordenador) montar({ a: new V(-1.2, 0, 0), u: new V(1, 0, 0), n: new V(0, 0, 1), ancho: 2.4, fondo: 2.4, tipo: 'normal' }, 0); else marcarZona();
 }
 
@@ -352,10 +386,10 @@ function botones() {
 }
 
 // ---------- Caja negra: si algo falla o se cuelga, la página de inicio lo cuenta después ----------
-export const CLAVE_CAJA = 'rodi.caja'; let fallos = [], ultimoApunte = 0;
+export const CLAVE_CAJA = 'rodi.caja'; let fallos = [], cortes = [], ultimoApunte = 0;
 function apuntar() {
   ultimoApunte = performance.now(); const m = renderer.info.memory;
-  try { localStorage.setItem(CLAVE_CAJA, JSON.stringify({ hora: new Date().toLocaleTimeString('es-ES'), sitio: zona.activa ? `zona ${zona.fase}` : fase, modo, fps: medida.suma ? Math.round((1000 * medida.n) / medida.suma) : 0, geo: m.geometries, tex: m.textures, mem: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), fallos: fallos.slice(-3) })); } catch { /* sin sitio */ }
+  try { localStorage.setItem(CLAVE_CAJA, JSON.stringify({ hora: new Date().toLocaleTimeString('es-ES'), sitio: zona.activa ? `zona ${zona.fase}` : fase, modo, fps: medida.suma ? Math.round((1000 * medida.n) / medida.suma) : 0, geo: m.geometries, tex: m.textures, mem: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), fallos: fallos.slice(-3), cortes: cortes.slice(-6), cerrada: !sesion })); } catch { /* sin sitio */ }
 }
 function anotarFallo(e) { const t = `${e?.message || e} ${(e?.stack || '').split('\n')[1] || ''}`.slice(0, 200); if (fallos.at(-1) !== t) { fallos.push(t); console.error(e); apuntar(); } }
 addEventListener('error', (e) => { if (sesion) anotarFallo(e.error || e.message); });
@@ -371,16 +405,17 @@ renderer.setAnimationLoop((t, marco) => {
 function fotograma(t, marco) {
   const dt = reloj ? Math.min(0.1, (t - reloj) / 1000) : 0.014; if (reloj) { medida.suma += t - reloj; medida.n++; if (t - reloj > 20) medida.peores++; } reloj = t; cuadro++;
   const ref = renderer.xr.getReferenceSpace(), pose = marco.getViewerPose(ref), cabeza = pose ? new V().copy(pose.transform.position) : null;
+  if (pose && cabeza.lengthSq() > 0.01) { const q = pose.transform.orientation; vigilarOrigen(cabeza, Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)), t); }
   moverManos(); botones(); animar(dt);
 
   if (zona.activa) {
     if (cartelPuesto && cabeza && zona.fase === 'colocar') { const a = cartel.position.clone().sub(cabeza).setY(0), b = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0); if (b.lengthSq() > 0.1 && (a.angleTo(b) > 0.5 || a.length() < 1 || a.length() > 2.6)) cartelPuesto = false; } // el cartel sigue la mirada
     if (cabeza && !cartelPuesto && cabeza.lengthSq() > 0.01) { const d = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0).normalize(); cartel.position.copy(cabeza).addScaledVector(d, 1.8); cartel.lookAt(cabeza); cartel.visible = cartelPuesto = true; }
-    if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); zona.conLimite(espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0))); espacioLimite = null; } }
+    if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); const l = espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0)); if (zona.viendo) zona.poli = l; else zona.conLimite(l); espacioLimite = null; } }
     zona.cada(buena(), cabeza && cabeza.lengthSq() > 0.01 ? { p: cabeza, d: new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)) } : null);
     rayo.visible = zona.cursor.visible; if (rayo.visible) rayo.geometry.setFromPoints([buena().posicion, zona.cursor.position]);
   } else if (T && fase) {
-    if (fase === 'nacer') { nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir('orden'); } }
+    if (fase === 'nacer') { nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir('orden'); if (avisoZona) { avisoZona = false; avisar('Tu zona se sale del límite de las gafas. Si lo cruzas, la imagen se corta.', 'mal'); } } }
     T.marta.userData.cada(t / 1000); if (cabeza) rejilla.userData.cada(T.grupo.worldToLocal(cabeza.clone()));
     const o = otra();
     inclActual += ((fase.startsWith('foto') ? inclFoto : inclinacion) - inclActual) * Math.min(1, dt * 6); // en las fotos la tablet se pone vertical
@@ -389,8 +424,13 @@ function fotograma(t, marco) {
       const b = buena(); let toca = null;
       if (b && !sujeto && tablet.grupo.visible) toca = tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)); else { tablet.punto = null; if (tablet.sobre) { tablet.sobre = null; tablet.sucia = true; } }
       rayo.visible = punto.visible = !!toca; if (toca) { punto.position.copy(toca); rayo.geometry.setFromPoints([b.posicion, toca]); }
+      const o2 = b && !toca ? buscar(b) : null; if (o2 !== senalado && o2?.grupo !== senalado?.grupo) { if (senalado) senalado.malla.material.emissive.set('#000'); if (o2) vibrar(b, 0.2, 20); } senalado = o2;
+      if (o2 && !sujeto?.rueda) { rayo.visible = true; rayo.geometry.setFromPoints([b.posicion, wp(o2.grupo)]); }
+      if (b && sujeto?.tipo) { const q = dondePegar(b, false); if (q) { rayo.visible = true; rayo.geometry.setFromPoints([b.posicion, wp(q === 'pastilla' ? T.freno.punto : T.rueda.grupo)]); } const c = dondePegar(b, true); if (c) mantener(c, dt, () => pegar(c)); else contacto = { id: null, t: 0 }; }
+      T.aro.visible = !!sujeto?.rueda; dejarRueda(); if (pideFoto) { pideFoto = false; hacerFoto(); }
       medir(dt); aflojar(dt); ayudar(dt);
       const pulso = 0.25 + 0.25 * Math.sin(t / 220); for (const m of brillos) m.material.emissive.set(C.interfaz).multiplyScalar(sujeto?.malla === m ? 0 : pulso);
+      if (senalado) senalado.malla.material.emissive.set(C.interfaz).multiplyScalar(0.7);
       if (fase.startsWith('foto')) {
         if (congelado > 0) { congelado -= dt; if (congelado <= 0) { tablet.congelar(null); if (fotoBuena) { fotoBuena = false; ir(fase === 'foto_neumatico' ? 'tornillos' : 'urgencia', true); avisar(null); } } }
         else if (cuadro % 4 === 0) { tablet.verCamara(renderer, escena); if (cuadro % 8 === 0) { const m = mirarFoto(); guiarFoto(true, !m); const clave = m === 'centra' ? m + tablet.hacia : m; if (clave !== ultimoMotivo && performance.now() - ultimoError > 2500 && ocio > leer) { ultimoMotivo = clave; avisar(m ? textoFoto(m) : 'Perfecta: pulsa el gatillo', m ? 'info' : 'bien'); } } }

@@ -6,7 +6,7 @@ export const PASOS = [
   'Foto de la pastilla', 'Valorar la urgencia', 'Presupuesto', 'Hablar con Marta', 'Decisión y firma', 'Cuestionario',
 ];
 
-export const ORDEN = { clienta: 'Marta', vehiculo: 'Turismo gris (ficticio)', km: '78.400 km', motivo: 'Cambiar los dos neumáticos delanteros',
+export const ORDEN = { clienta: 'Marta', vehiculo: 'Todocamino blanco (ficticio)', km: '78.400 km', motivo: 'Cambiar los dos neumáticos delanteros',
   nota: 'Rueda derecha ya revisada por un compañero: mismo desgaste.' };
 
 // La primera partida usa siempre el primer caso; después salen al azar sin repetir el último. Medidas en mm.
@@ -32,7 +32,7 @@ export const TRABAJOS = [
 ];
 
 export const FOTO = { cerca: 0.15, lejos: 0.7, centrado: 0.6, angulo: 60 };
-export const AYUDA_SEGUNDOS = 15;
+export const AYUDA_SEGUNDOS = 8;
 
 // Voz del jefe de taller. Cada clave es un audio en voz/. Si cambias un texto, vuelve a ejecutar generar_voces.mjs.
 export const VOZ = {
@@ -49,10 +49,10 @@ export const VOZ = {
   foto_centra: 'La zona gastada no sale centrada. Vuelve a encuadrar.',
   foto_frente: 'Sale de lado y no se ve el desgaste. Ponte más de frente.',
   foto_tapado: 'Hay algo delante de la pieza. Apártalo y repite.',
-  quitar: 'Ahora coge la pistola y afloja los cinco tornillos.',
+  quitar: 'Ahora coge la pistola y acércala a los cinco tornillos. Gira sola.',
   no_afloja: 'Con eso no vas a aflojar los tornillos.',
-  coge_rueda: 'Bien. Coge la rueda y déjala en el soporte.',
-  rueda_mal: 'Ahí no. Llévala hasta el soporte.',
+  coge_rueda: 'Bien. Coge la rueda y llévala al soporte.',
+  rueda_mal: 'Llévala hasta el soporte.',
   pastilla: 'Coge la galga. Mide solo el material, no la chapa.',
   no_galga: 'Para la pastilla necesitas la galga.',
   chapa: 'Eso es el soporte. El material es la parte oscura de al lado.',
@@ -61,19 +61,19 @@ export const VOZ = {
   urgencia: 'Pega una etiqueta en la rueda y otra en la pastilla: verde, ámbar o roja, según lo que has medido.',
   urgencia_mal: 'Mira otra vez la medida y la tabla. Esa etiqueta no corresponde.',
   urgencia_bien: 'Esa es.',
-  presupuesto: 'Prepara el presupuesto. Arrastra solo lo que de verdad necesita.',
+  presupuesto: 'Prepara el presupuesto. Elige solo lo que de verdad necesita.',
   presupuesto_vacio: 'El presupuesto está vacío.',
   fin: 'Buen trabajo. Marta te espera en el mostrador.',
 };
 
 export const INSTRUCCIONES = {
   orden: 'Lee la orden. Apunta al botón y aprieta el gatillo.',
-  medir: 'Coge el medidor del carro con el botón lateral y apoya la punta en cada punto durante medio segundo.',
+  medir: 'Apunta al medidor del carro y aprieta el gatillo. Después, apoya la punta en cada círculo.',
   foto_neumatico: 'Lleva la tablet a la silueta amarilla. Cuando el marco se ponga verde, pulsa un gatillo.',
-  tornillos: 'Coge la pistola, acércala a cada tornillo y aprieta el gatillo.',
-  rueda: 'Suelta la pistola. Coge la rueda con el botón lateral, llévala al soporte y suéltala.',
-  pastilla: 'Coge la galga y apoya la punta en el material oscuro, junto al disco.',
+  tornillos: 'Apunta a la pistola y aprieta el gatillo. Después, toca cada tornillo: gira sola.',
+  rueda: 'Apunta a la rueda y aprieta el gatillo. Llévala al aro amarillo: se coloca sola.',
+  pastilla: 'Apunta a la galga y aprieta el gatillo. Después, apoya la punta en el círculo.',
   foto_pastilla: 'Lleva la tablet a la silueta amarilla. Cuando el marco se ponga verde, pulsa un gatillo.',
-  urgencia: 'Coge una etiqueta del carro y suéltala sobre la rueda. Después, otra sobre la pastilla.',
-  presupuesto: 'Apunta a un trabajo, mantén el gatillo y arrástralo al presupuesto.',
+  urgencia: 'Coge una etiqueta con el gatillo. Apunta a la rueda y aprieta otra vez. Repite con la pastilla.',
+  presupuesto: 'Apunta a un trabajo y aprieta el gatillo para añadirlo o quitarlo.',
 };
