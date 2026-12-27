@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { COLORES as C } from './config.js';
 import { logoEnLinea } from './taller.js';
-import { PASOS, ORDEN, TABLA_URGENCIA, TRABAJOS, INSTRUCCIONES, FOTO } from './contenido.js';
+import { PASOS, ORDEN, TABLA_URGENCIA, TRABAJOS, INSTRUCCIONES, FOTO, IDEAS, PIEZA_NUEVA, LIMITE_LEGAL, DECISIONES, NOMBRE_CRITERIO } from './contenido.js';
 
 const W = 1280, H = 880, ANCHO = 0.36, ALTO = (ANCHO * H) / W, IZQ = 430, DX = 460, DW = W - DX - 24;
 const AMBAR = '#e08a00', GRIS = '#6b7076';
@@ -25,9 +25,11 @@ export class Tablet {
     this.visor = new THREE.Mesh(new THREE.PlaneGeometry((vw / W) * ANCHO, (vh / H) * ALTO), new THREE.MeshBasicMaterial({ map: this.vista.texture }));
     this.visor.position.set(((vx + vw / 2) / W - 0.5) * ANCHO, (0.5 - (vy + vh / 2) / H) * ALTO, 0.0015);
     this.visor.visible = false;
+    // Comparación: dos mitades, tu pieza y una nueva
+    this.mitades = [0, 1].map((i) => { const w = vw / 2 - 6, h = 440, g = new THREE.PlaneGeometry((w / W) * ANCHO, (h / H) * ALTO); this.recorte = (w / h) / (vw / vh); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: this.vista.texture })); m.position.set(((vx + w / 2 + i * (w + 12)) / W - 0.5) * ANCHO, (0.5 - (vy + h / 2) / H) * ALTO, 0.0015); m.visible = false; return m; });
     this.camara = new THREE.PerspectiveCamera(60, vw / vh, 0.03, 12); this.camara.position.set(0, ALTO / 2 - 0.02, -0.014); // mira hacia -z: el lado contrario a la pantalla
     const lente = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000' })); lente.position.copy(this.camara.position);
-    this.grupo.add(marco, this.pantalla, this.visor, this.camara, lente);
+    this.grupo.add(marco, this.pantalla, this.visor, ...this.mitades, this.camara, lente);
     // Guía de la foto sobre el visor: marco del centro y punto que señala lo que hay que enfocar
     const hw = (vw / W) * ANCHO / 2, hh = (vh / H) * ALTO / 2; this.medio = [hw, hh];
     this.marca = new THREE.MeshBasicMaterial({ color: C.interfaz, depthTest: false, transparent: true });
@@ -40,6 +42,12 @@ export class Tablet {
     this.e = { paso: 0, modo: 'orden' }; this.botones = []; this.sobre = null; this.arrastre = null; this.sucia = true;
   }
 
+  // Qué se abre en la conversación: neumatico, pastilla, comparar, precio o nada
+  mostrar(v) {
+    if (v === 'neumatico' || v === 'pastilla') this.e.pieza = v; else if (v === 'comparar') this.e.pieza = this.e.ver === 'comparar' ? (this.e.pieza === 'neumatico' ? 'pastilla' : 'neumatico') : this.e.pieza || 'pastilla';
+    const p = this.e.pieza; this.visor.visible = v === 'neumatico' || v === 'pastilla'; if (this.visor.visible) this.congelar(v);
+    this.mitades.forEach((m, i) => { m.visible = v === 'comparar'; if (m.visible) { m.material.map = this.fotos[i ? p + '_nuevo' : p].texture; const [u, y, w, h] = this.fotos[p].uv, a = m.geometry.attributes.uv; [[-1, 1], [1, 1], [-1, -1], [1, -1]].forEach(([sx, sy], k) => a.setXY(k, u + sx * w, y + sy * h)); a.needsUpdate = true; } }); this.poner({ ver: v, ...(this.e.aviso && this.e.aviso.tipo !== 'consejo' ? { aviso: null } : {}) });
+  }
   poner(cambios) { Object.assign(this.e, cambios); this.sucia = true; }
 
   // ---------- Dibujo ----------
@@ -61,7 +69,8 @@ export class Tablet {
     const g = this.x, e = this.e; this.botones = []; this.sucia = false;
     g.fillStyle = C.grisClaro; g.fillRect(0, 0, W, H); g.fillStyle = C.negro; g.fillRect(0, 0, W, 78); g.fillStyle = C.amarillo; g.fillRect(0, 78, W, 6);
     logoEnLinea(g, 26, 24, 31);
-    this.texto(e.examen ? 'Modo examen' : 'Revisión', W - 26, 51, { t: 28, c: C.blanco, a: 'right' });
+    if (e.examen) this.texto('Modo examen', W - 26, 51, { t: 28, c: C.blanco, a: 'right' });
+    else { const s = this.sobre === 'consejos', x = W - 296; this.caja(x, 10, 280, 58, s ? '#4a4d52' : '#33363a', 29); this.texto('Consejos', x + 28, 49, { t: 28, c: C.blanco }); this.caja(x + 180, 20, 80, 38, e.consejos ? C.interfaz : '#7a7f85', 19); g.fillStyle = e.consejos ? C.negro : C.blanco; g.beginPath(); g.arc(e.consejos ? x + 241 : x + 199, 39, 14, 0, 7); g.fill(); this.botones.push({ id: 'consejos', x, y: 0, w: 280, h: 78 }); }
     PASOS.forEach((p, i) => {
       const y = 98 + i * 70, hecho = i < e.paso, actual = i === e.paso;
       this.caja(16, y, IZQ - 16, 62, actual ? C.interfaz : C.blanco, 8);
@@ -72,10 +81,10 @@ export class Tablet {
     });
     this[`_${e.modo}`]();
     if (e.aviso) {
-      const color = { bien: C.verde, mal: C.rojo }[e.aviso.tipo] || C.negro;
+      const color = { bien: C.verde, mal: C.rojo, consejo: C.interfaz }[e.aviso.tipo] || C.negro;
       this.caja(DX, 766, DW, 98, color); g.font = '600 29px Inter';
       const dos = g.measureText(e.aviso.t).width > DW - 48;
-      this.texto(e.aviso.t, DX + 24, dos ? 806 : 825, { t: 29, c: C.blanco, max: DW - 48, alto: 38 });
+      this.texto(e.aviso.t, DX + 24, dos ? 806 : 825, { t: 29, c: e.aviso.tipo === 'consejo' ? C.negro : C.blanco, max: DW - 48, alto: 38 });
     }
     this.tex.needsUpdate = true;
   }
@@ -123,10 +132,45 @@ export class Tablet {
     this.boton('listo', 'Listo', DX, 656, w - 20, 88);
     if (this.arrastre) ficha(TRABAJOS.find((t) => t.id === this.arrastre.id), this.arrastre.x - w / 2, this.arrastre.y - 49, true);
   }
+  _charla() {
+    const e = this.e, g = this.x;
+    if (e.estado === 'telon' || e.estado === 'fuera') return;
+    if (e.estado === 'antes') {
+      this.texto('Marta te espera', DX, 134, { t: 38, p: 700, f: 'Montserrat' });
+      this.texto('Habla con ella como con cualquier clienta: con tu voz y con tus palabras. Mantén el gatillo mientras hablas y suéltalo al terminar.', DX, 186, { t: 30, p: 400, max: DW, alto: 40 });
+      if (e.consejos && !e.examen) IDEAS.forEach((t, i) => { const y = 330 + i * 92; this.caja(DX, y, DW, 80, C.blanco); g.fillStyle = C.interfaz; g.beginPath(); g.arc(DX + 44, y + 40, 24, 0, 7); g.fill(); this.texto(String(i + 1), DX + 44, y + 51, { t: 30, p: 700, a: 'center' }); this.texto(t, DX + 88, y + 51, { t: 30 }); });
+      if (e.clave) this.boton('saludar', 'Hablar con Marta', DX, 632, DW, 110);
+      else { this.caja(DX, 632, DW, 110, C.blanco); this.texto('Falta conectar la voz de Marta: se hace en la página de inicio. Mientras, puedes ver tu revisión.', DX + 24, 678, { t: 28, max: DW - 48, alto: 38 }); this.boton('sin_charla', 'Ver mi revisión', DX, 762, DW, 100); }
+      return;
+    }
+    const [t, color] = { oye: ['Mantén el gatillo y habla', C.verde], graba: ['Te escucho…', C.rojo], piensa: ['Marta lo piensa…', AMBAR], habla: ['Marta habla', GRIS], despide: ['Marta ha decidido', GRIS] }[e.estado] || ['', GRIS];
+    g.fillStyle = color; g.beginPath(); g.arc(DX + 16, 122, 14, 0, 7); g.fill(); this.texto(t, DX + 46, 135, { t: 38, p: 700, f: 'Montserrat' });
+    [['neumatico', 'Neumático'], ['pastilla', 'Pastilla'], ['comparar', 'Comparar'], ['precio', 'Precio']].forEach(([id, n], i) => { const w = (DW - 30) / 4, x = DX + i * (w + 10), s = this.sobre === 'ver_' + id, a = e.ver === id; this.caja(x, 156, w, 68, a ? C.negro : s ? C.interfaz : C.blanco, 8); this.texto(n, x + w / 2, 200, { t: 28, p: 700, c: a ? C.interfaz : C.negro, a: 'center' }); this.botones.push({ id: 'ver_' + id, x, y: 156, w, h: 68 }); });
+    const md = e.medidas || {}, peor = Math.min(md.exterior, md.centro, md.interior); let pie = '';
+    if (!e.ver) { this.caja(DX, 236, DW, 514, C.blanco); this.texto('Abre algo para enseñárselo', DX + 32, 300, { t: 34, p: 700, f: 'Montserrat' }); let y = 356; for (const l of ['Tus fotos, la comparación con una pieza nueva o el presupuesto.', 'Después estira el brazo hacia Marta: la tablet se gira sola y ella la mira.', 'Para hablar, aparta el rayo de los botones y mantén el gatillo.']) y = this.texto(l, DX + 32, y, { t: 30, p: 400, max: DW - 64, alto: 40 }) + 16; }
+    if (e.ver === 'neumatico') pie = `Tu foto, zona interior: ${mm(peor)}. Mínimo legal: ${mm(LIMITE_LEGAL)}.`;
+    if (e.ver === 'pastilla') pie = `Tu foto: quedan ${mm(e.pastilla)} de pastilla.`;
+    if (e.ver === 'comparar') { const w = DW / 2 - 6, n = e.pieza === 'neumatico'; [['La de su coche', mm(n ? peor : e.pastilla), C.rojo], ['Nueva', mm(PIEZA_NUEVA[e.pieza]), C.verde]].forEach(([a, b, c], i) => { const x = DX + i * (w + 12); this.caja(x, 676, w, 74, c, 0); this.texto(n && !i ? 'El de su coche' : n ? 'Nuevo' : a, x + 20, 724, { t: 28, c: C.blanco }); this.texto(b, x + w - 20, 726, { t: 34, p: 700, f: 'Montserrat', c: C.blanco, a: 'right' }); }); pie = 'Pulsa Comparar otra vez para cambiar de pieza.'; }
+    if (e.ver === 'precio') { this.caja(DX, 236, DW, 514, C.blanco); let y = 320; const l = TRABAJOS.filter((k) => (e.dentro || []).includes(k.id)); for (const k of l) { this.texto(k.nombre, DX + 36, y, { t: 38 }); this.texto(`${k.precio} €`, DX + DW - 36, y, { t: 44, p: 700, f: 'Montserrat', a: 'right' }); g.fillStyle = '#dfe2e5'; g.fillRect(DX + 36, y + 34, DW - 72, 3); y += 104; } this.texto('Total', DX + 36, 700, { t: 42, p: 700, f: 'Montserrat' }); this.texto(`${l.reduce((s, k) => s + k.precio, 0)} €`, DX + DW - 36, 704, { t: 64, p: 800, f: 'Montserrat', a: 'right' }); }
+    if (e.salir) return this.boton('sin_charla', 'Terminar sin hablar', DX, 640, DW, 100);
+    if (!e.aviso) { if (e.mira) { this.caja(DX, 766, DW, 98, C.verde); this.texto('Marta está mirando la pantalla', DX + 24, 825, { t: 30, c: C.blanco }); } else if (pie) this.texto(pie, DX + 4, 812, { t: 29, p: 400, max: DW }); }
+  }
   _fin() {
-    this.texto('Revisión terminada', DX, 134, { t: 38, p: 700, f: 'Montserrat' });
+    if (this.e.pagina === 'charla' && this.e.charla) return this._resultado();
+    this.texto('Tu revisión', DX, 134, { t: 38, p: 700, f: 'Montserrat' });
     let y = 196; for (const l of this.e.resumen) { const c = l.ok === undefined ? C.negro : l.ok ? C.verde : C.rojo; this.caja(DX, y - 34, 10, 40, c, 3); y = this.texto(l.t, DX + 28, y, { t: 29, max: DW - 40, alto: 38 }) + 20; }
-    this.boton('repetir', 'Repetir con otro caso', DX, 650, DW, 92);
+    if (this.e.charla) { this.boton('pagina', 'Volver a Marta', DX, 766, DW / 2 - 8, 92); this.boton('repetir', 'Otra partida', DX + DW / 2 + 8, 766, DW / 2 - 8, 92); } else this.boton('repetir', 'Otra partida', DX, 766, DW, 92);
+  }
+  _resultado() {
+    const { charla: c, valora: v, valorando } = this.e, g = this.x, bien = c.decision === c.bueno;
+    this.texto(DECISIONES[c.decision], DX, 130, { t: 31, p: 700, f: 'Montserrat' });
+    this.caja(DX, 150, DW, 128, C.blanco); this.caja(DX, 150, 10, 128, bien ? C.verde : c.decision === 'se_va' ? C.rojo : AMBAR, 3); this.texto(`«${c.motivo}»`, DX + 28, 188, { t: 25, p: 400, max: DW - 48, alto: 33 });
+    Object.entries(NOMBRE_CRITERIO).forEach(([k, n], i) => { const w = (DW - 30) / 4, x = DX + i * (w + 10), s = c.criterios[k]; this.caja(x, 290, w, 56, s ? C.verde : '#c9cdd1', 8); this.texto(n, x + w / 2, 327, { t: 23, c: s ? C.blanco : C.negro, a: 'center' }); });
+    let y = this.texto(`Hoy Marta era «${c.nombre}». Tenía ${c.maximo} € como máximo. Le sacaste ${c.secretos.length} de ${c.totalSecretos} cosas que no contaba.`, DX, 384, { t: 25, p: 400, max: DW, alto: 33 }) + 12;
+    if (valorando) this.texto('El jefe de taller está pensando qué decirte…', DX, y + 30, { t: 29 });
+    else if (v) for (const [t, x, col] of [['Lo que hiciste bien', v.bien, C.verde], ['A mejorar', v.mejorar, AMBAR], ...(v.dijiste && v.mejor ? [['Mejor dicho así', `En vez de «${v.dijiste}», prueba: «${v.mejor}»`, C.negro]] : [])]) { this.caja(DX, y - 6, 10, 40, col, 3); this.texto(t, DX + 26, y + 20, { t: 25, p: 700 }); y = this.texto(x, DX + 26, y + 52, { t: 24, p: 400, max: DW - 30, alto: 31 }) + 8; }
+    else if (c.turnos) this.texto('No ha llegado la valoración del jefe de taller.', DX, y + 30, { t: 29 });
+    this.boton('pagina', 'Ver mi revisión', DX, 780, DW / 2 - 8, 84); this.boton('repetir', 'Otra partida', DX + DW / 2 + 8, 780, DW / 2 - 8, 84);
   }
 
   // ---------- Puntero ----------
@@ -175,7 +219,12 @@ export class Tablet {
     return r.intersectObjects(obstaculos, true).some((i) => i.object.visible) ? 'tapado' : null;
   }
   verCamara(renderer, escena) { this._render(renderer, escena, this.vista); }
-  disparar(renderer, escena, id) { this.fotos[id] ??= new THREE.WebGLRenderTarget(512, 330); this._render(renderer, escena, this.fotos[id]); }
+  // Recorte de la comparación: centrado en la pieza y más cerca cuanto más lejos se hizo la foto
+  recortar(id, punto) {
+    const cam = this.camara; cam.updateWorldMatrix(true, false); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); const p = punto.clone().project(cam), d = cam.getWorldPosition(new V()).distanceTo(punto), lim = THREE.MathUtils.clamp;
+    const h = lim((id === 'pastilla' ? 0.17 : 0.26) / d, 0.4, 1) / 2, w = h * this.recorte; this.fotos[id].uv = [lim(p.x / 2 + 0.5, w, 1 - w), lim(p.y / 2 + 0.5, h, 1 - h), w, h];
+  }
+  disparar(renderer, escena, id) { this.fotos[id] ??= new THREE.WebGLRenderTarget(1024, 660); this._render(renderer, escena, this.fotos[id]); }
   congelar(id) { this.visor.material.map = id ? this.fotos[id].texture : this.vista.texture; }
   _render(renderer, escena, destino) {
     const xr = renderer.xr.enabled, antes = renderer.getRenderTarget(); renderer.xr.enabled = false; this.grupo.visible = false;

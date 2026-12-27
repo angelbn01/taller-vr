@@ -2,12 +2,13 @@
 import { VOZ } from './contenido.js';
 
 let ctx, voces = {}, sonando;
+export const audio = () => (ctx ??= new AudioContext());
+// Los audios se descargan y descodifican una sola vez
+const cargas = {};
+export const cargarVoz = (id) => (cargas[id] ??= fetch(`voz/${id}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`voz ${id}: ${r.status}`)))).then((b) => audio().decodeAudioData(b)).then((b) => (voces[id] = b)).catch(() => { delete cargas[id]; return null; }));
 export function prepararSonido() {
-  if (!ctx) {
-    ctx = new AudioContext();
-    for (const id of Object.keys(VOZ)) fetch(`voz/${id}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => ctx.decodeAudioData(b)).then((b) => { voces[id] = b; }).catch(() => {});
-  }
-  return ctx.resume();
+  for (const id of Object.keys(VOZ)) cargarVoz(id);
+  return audio().resume();
 }
 // La frase nueva corta la anterior; con "despues" espera a que termine.
 let pedida, cola = [];

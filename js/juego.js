@@ -1,15 +1,18 @@
-// Fase 1: zona, taller y revisión (escenas 0 a 8). Siempre en primera persona y con las manos.
+// Zona, taller y revisión (escenas 0 a 8) y paso a la conversación con Marta (escena 9, en mostrador.js). Siempre en primera persona y con las manos.
 import * as THREE from 'three';
 import { COLORES as C } from './config.js';
-import { CASOS, PASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla } from './contenido.js';
+import { PIEZA_NUEVA, CASOS, PASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla, DECISIONES, NOMBRE_CRITERIO } from './contenido.js';
 import { Zona } from './zona.js';
-import { cargarRecursos, situarTaller, ajustarTaller, orientarReflejos, capturarReflejos, renovarTaller, frenoDe, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
+import { cargarRecursos, situarTaller, ajustarTaller, orientarReflejos, capturarReflejos, renovarTaller, piezaNueva, frenoDe, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
 import { Tablet } from './tablet.js';
-import { prepararSonido, hablar, callar, sonido } from './sonido.js';
+import { prepararSonido, hablar, callar, sonido, audio } from './sonido.js';
+import { Mostrador, prepararCharla } from './mostrador.js';
+import { locutor } from './ia.js';
+import { IA } from './config.js';
 
 const V = THREE.Vector3;
 const wp = (o) => o.getWorldPosition(new V());
-export const opciones = { zurdo: false, examen: false, habitacion: true, ordenador: false };
+export const opciones = { zurdo: false, examen: false, habitacion: true, ordenador: false, consejos: true, ficha: 0 };
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(0.6);
@@ -56,8 +59,8 @@ for (const i of [0, 1]) {
     Object.assign(m, { rayo: r, agarre: a, gamepad: data.gamepad }); m.grupo.visible = true; manos[lado] = m; porIndice[i] = m;
   });
   r.addEventListener('disconnected', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) { soltarGatillo(); devolver(); } m.grupo.visible = false; porIndice[i] = null; });
-  r.addEventListener('selectstart', () => { mantiene(true); const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra() && fase?.startsWith('foto')) pideFoto = true; });
-  r.addEventListener('selectend', () => { mantiene(false); if (porIndice[i] === buena()) soltarGatillo(); });
+  r.addEventListener('selectstart', () => { mantiene(true); const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra() && fase?.startsWith('foto')) pideFoto = true; else if (m === otra() && fase === 'charla') mostrador.pulsar(); });
+  r.addEventListener('selectend', () => { mantiene(false); if (porIndice[i] === buena()) soltarGatillo(); else if (porIndice[i] && fase === 'charla') mostrador.soltar(); });
   r.addEventListener('squeezestart', () => { if (porIndice[i] && porIndice[i] === buena()) gatillo(); }); // el botón lateral hace lo mismo, por si aprietan ese
   r.addEventListener('squeezeend', () => { if (porIndice[i] === buena()) soltarGatillo(); });
 }
@@ -92,7 +95,7 @@ const tablet = new Tablet(); tablet.grupo.visible = false; escena.add(tablet.gru
 let inclCambiada = false, inclinacion = Number(localStorage.getItem('rodi.inclinacion') ?? -0.85);
 let T = null, rejilla, zonaR, sueloY = 0, caso, partida, fase = null, sujeto = null, nacer = -1, congelado = 0;
 let pideFoto = false, ocio = 0, pistaVista = false, pista = null, contacto = { id: null, t: 0, hecho: false }, tuerca = { o: null, t: 0 }, ultimoError = 0, brillos = [];
-const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, fin: 8 };
+const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, charla: 8, fin: 9 };
 const fantasma = guante(true, new THREE.MeshBasicMaterial({ color: C.interfaz, transparent: true, opacity: 0.45, depthWrite: false })); fantasma.visible = false; escena.add(fantasma);
 
 const aroFoto = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: C.interfaz }));
@@ -145,23 +148,24 @@ function fabricar(z) { // se fabrica una vez; si cambia la zona, solo se recoloc
 // Se hace en la página, antes de entrar: fabrica el taller y lo dibuja entero una vez, escondido, para que la gráfica lo tenga todo listo.
 let listo = null;
 export const preparar = () => (listo ??= (async () => {
-  await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
+  prepararCharla(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
   const L = 1.8; fabricar({ a: new V(-L / 2, 0, 0), u: new V(1, 0, 0), n: new V(0, 0, 1), ancho: L, fondo: L, tipo: L < 1.5 ? 'estático' : L <= 2 ? 'compacta' : 'normal' });
-  capturarReflejos(renderer, T); const mano = guante(true), eti = etiqueta('rojo'); escena.add(mano, eti.grupo); await 0; rotular(' '); tablet.dibujar();
+  capturarReflejos(renderer, T); frenoDe(T, PIEZA_NUEVA.pastilla); const mano = guante(true), eti = etiqueta('rojo'); escena.add(mano, eti.grupo); await 0; rotular(' '); tablet.dibujar();
   const antes = []; escena.traverse((o) => { antes.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
   const ojo = new THREE.WebGLRenderTarget(64, 64); ojo.isXRRenderTarget = true; ojo.texture.colorSpace = renderer.outputColorSpace; // se comporta como la imagen de las gafas
   const xr = renderer.xr.enabled; renderer.xr.enabled = false;
-  try { renderer.setRenderTarget(ojo); renderer.render(escena, camara); for (const f of ['neumatico', 'pastilla']) tablet.disparar(renderer, escena, f); tablet.verCamara(renderer, escena); tablet.congelar(null); renderer.setRenderTarget(ojo); renderer.render(escena, camara); renderer.getContext().finish(); } finally { renderer.setRenderTarget(null); renderer.xr.enabled = xr; }
+  try { renderer.setRenderTarget(ojo); renderer.render(escena, camara); for (const f of ['neumatico', 'pastilla']) retratar(f); tablet.mostrar('comparar'); renderer.setRenderTarget(ojo); renderer.render(escena, camara); tablet.mostrar(null); tablet.verCamara(renderer, escena); tablet.congelar(null); renderer.setRenderTarget(ojo); renderer.render(escena, camara); renderer.getContext().finish(); } finally { renderer.setRenderTarget(null); renderer.xr.enabled = xr; }
   for (const [o, v, f] of antes) { o.visible = v; o.frustumCulled = f; }
   ojo.dispose(); mano.removeFromParent(); liberar(eti.grupo); T.grupo.visible = false;
 })().catch((e) => { listo = null; throw e; }));
 function nuevaPartida(mismo) {
+  mostrador.parar(); vozJefe?.callar(); vozJefe = null; tablet.mostrar(null); retratadas.clear();
   devolver(); anims = []; brillos = []; senalado = null; quitarEtiquetas();
   const g = reanudar; reanudar = null; if (g) mismo = CASOS[g.caso];
   const i = mismo ? CASOS.indexOf(mismo) : elegirCaso(); caso = CASOS[i]; anims = [];
   fabricar(zonaR); renovarTaller(T, caso); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true;
   partida = { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), caso: i + 1, examen: opciones.examen, inicio: performance.now(), medidas: {}, pastilla: null, fotos: { neumatico: 0, pastilla: 0 }, fallosUrgencia: { neumatico: 0, pastilla: 0 }, etiquetas: {}, fallosHerramienta: 0 };
-  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, aviso: null });
+  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, consejos: opciones.consejos, aviso: null, ver: null, mira: false, salir: false, charla: null, valora: null });
   T.rueda.puntos.forEach((p) => { p.visible = false; }); T.freno.anillo.visible = false;
   alNacer = g ? g.fase : 'orden'; if (g) restaurar(g);
   nacer = 0; fase = 'nacer'; tablet.grupo.visible = false; nacimiento(0);
@@ -171,13 +175,13 @@ function ponerRejilla(zonaR) {
   const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([x, z]) => new V((x * zonaR.ancho) / 2, 0.006, z * zonaR.fondo))), new THREE.LineBasicMaterial({ color: C.amarillo })); rejilla.add(l);
 }
 function recolocar() {
-  fabricar(zonaR); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true; previo.visible = false; tablet.grupo.visible = fase !== 'nacer';
+  fabricar(zonaR); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true; previo.visible = false; tablet.grupo.visible = fase !== 'nacer'; if (mostrador.montado) { mostrador.zona = zonaR; mostrador.colocar(); }
 }
 // El taller nace: suelo y paredes, y el coche sube en el elevador.
 function nacimiento(t) {
   const k = THREE.MathUtils.smoothstep(t, 0.2, 1.3), c = THREE.MathUtils.smoothstep(t, 1.5, 3.2);
   T.sala.scale.y = T.columna.scale.y = Math.max(0.002, k); T.coche.grupo.position.y = T.ELEVADO * c;
-  for (const o of T.grupo.children) if (o !== T.sala && o !== T.columna && o !== rejilla) o.visible = t > 1.3;
+  for (const o of T.mundo.children) if (o !== T.sala && o !== T.columna) o.visible = t > 1.3;
   previo.visible = !viendo && t < 1.3;
   return t > 3.3;
 }
@@ -191,13 +195,14 @@ function error(voz, texto = VOZ[voz]) {
 }
 function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anterior
   devolver(); pideFoto = false; fase = f; leer = 0; progreso(); apuntar(); contacto = { id: null, t: 0 };
-  const voz = { tornillos: 'quitar', rueda: 'coge_rueda' }[f] || f; if (VOZ[voz]) hablar(voz, tras);
+  const voz = { tornillos: 'quitar', rueda: 'coge_rueda', charla: 'fin', fin: '' }[f] ?? f; if (VOZ[voz]) hablar(voz, tras);
   const p = { paso: PASO[f], modo: f }; if (!tras) p.aviso = null;
   if (f.startsWith('foto')) Object.assign(p, { modo: 'foto', titulo: f === 'foto_neumatico' ? 'Foto del neumático' : 'Foto de la pastilla', instr: INSTRUCCIONES[f] });
   if (f === 'tornillos' || f === 'rueda') Object.assign(p, { modo: 'texto', titulo: 'Quitar la rueda', instr: INSTRUCCIONES[f], grande: f === 'tornillos' ? `${partida.tuercas?.length || 0} / 5` : '' });
   if (f === 'pastilla') Object.assign(p, { modo: 'texto', titulo: 'Medir la pastilla', instr: INSTRUCCIONES[f], grande: '— mm' });
   tablet.visor.visible = p.modo === 'foto'; if (p.modo === 'foto') tablet.congelar(null);
-  if (f === 'fin') { p.resumen = cerrar(); }
+  if (f === 'charla') { partida.ficha ??= elegirFicha(); for (const k of ['neumatico', 'pastilla']) if (!retratadas.has(k)) fotoSola(k); mostrador.empezar({ T, zona: zonaR, partida, caso, ficha: partida.ficha }); }
+  if (f === 'fin') { p.resumen = cerrar(); terminarCharla(p); }
   tablet.poner(p); resaltar(); guardar();
 }
 function resaltar() {
@@ -263,25 +268,31 @@ function gatillo() {
   const m = buena(); if (!m) return;
   if (zona.activa) { sonido.clic(); vibrar(m, 0.4, 40); zona.gatillo(m); return; }
   if (!T || !fase || fase === 'nacer') return;
+  if (fase === 'charla') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else mostrador.pulsar(); return; }
   if (fase.startsWith('foto')) { pideFoto = true; return; }
   if (!sujeto && tablet.punto) { if (tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); } return; }
   if (sujeto?.tipo) { const q = dondePegar(m, false); if (q) return pegar(q); }
   const o = buscar(m); if (o) return tomar(o);
   if (sujeto?.rueda) avisar(VOZ.rueda_mal);
 }
-function soltarGatillo() { tablet.soltar(); }
+function soltarGatillo() { tablet.soltar(); mostrador.soltar(); }
 tablet.alPulsar = (id) => {
+  if (id === 'consejos') { opciones.consejos = !opciones.consejos; localStorage.setItem('rodi.consejos', opciones.consejos ? '1' : '0'); return tablet.poner({ consejos: opciones.consejos, ...(!opciones.consejos && tablet.e.aviso?.tipo === 'consejo' ? { aviso: null } : {}) }); }
+  if (id === 'saludar') return void mostrador.saludar();
+  if (id === 'sin_charla') return mostrador.salir();
+  if (id === 'pagina') return tablet.poner({ pagina: tablet.e.pagina === 'revision' ? 'charla' : 'revision' });
+  if (id.startsWith('ver_')) return tablet.mostrar(id.slice(4));
   if (id === 'empezar') { progreso(); ir('medir'); } else if (id === 'zona') marcarZona(); else if (id === 'repetir') { callar(); nuevaPartida(); } else if (id === 'listo') {
     if (!tablet.e.dentro.length) return error('presupuesto_vacio');
-    partida.trabajos = [...tablet.e.dentro]; acierto(); ir('fin');
+    partida.trabajos = [...tablet.e.dentro]; acierto(); ir('charla');
   }
 };
 tablet.alMover = () => { sonido.clic(); progreso(); };
 
 // ---------- Fotos ----------
 const TEXTO_FOTO = { acerca: 'Acércate', aleja: 'Aléjate un poco', centra: 'Céntralo', frente: 'Ponte más de frente', tapado: 'Hay algo delante' };
-function objetivoFoto() {
-  if (fase === 'foto_neumatico') {
+function objetivoFoto(k = fase === 'foto_neumatico' ? 'neumatico' : 'pastilla') {
+  if (k === 'neumatico') {
     const q = T.rueda.grupo.getWorldQuaternion(new THREE.Quaternion());
     return { p: T.rueda.grupo.localToWorld(new V(-T.rueda.R, 0, T.rueda.SURCOS[2])), n: new V(-1, 0, 0).applyQuaternion(q), obs: [T.coche.chasis, T.carro, T.soporte, buena()?.grupo].filter(Boolean) };
   }
@@ -292,9 +303,32 @@ const mirarFoto = () => { const o = objetivoFoto(); return tablet.encuadre(o.p, 
 function hacerFoto() {
   if (!fase?.startsWith('foto') || congelado > 0 || zona.activa) return;
   const k = fase === 'foto_neumatico' ? 'neumatico' : 'pastilla', mal = mirarFoto(); partida.fotos[k]++; sonido.foto(); vibrar(otra(), 0.6, 60);
-  guiarFoto(false); tablet.disparar(renderer, escena, k); tablet.congelar(k); congelado = 1.6;
+  guiarFoto(false); if (mal) tablet.disparar(renderer, escena, k); else retratar(k); tablet.congelar(k); congelado = 1.6;
   if (mal) { ultimoError = 0; error(`foto_${mal}`, mal === 'centra' ? textoFoto(mal) : undefined); return; }
   acierto(otra()); hablar('foto_bien'); avisar('Perfecta', 'bien'); fotoBuena = true;
+}
+// La foto y, con el mismo encuadre, cómo se vería una pieza nueva: sirve para compararlas delante de Marta
+const retratadas = new Set();
+function retratar(k) {
+  tablet.disparar(renderer, escena, k); tablet.recortar(k, objetivoFoto(k).p); piezaNueva(T, k, true); try { tablet.disparar(renderer, escena, k + '_nuevo'); } finally { piezaNueva(T, k, false); } retratadas.add(k);
+}
+function fotoSola(k) { // al continuar una partida guardada, las fotos se repiten solas
+  T.grupo.updateMatrixWorld(true); const o = objetivoFoto(k), g = tablet.grupo, p = g.position.clone(), q = g.quaternion.clone(), ojo = o.p.clone().addScaledVector(o.n, 0.34);
+  g.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(ojo, o.p, new V(0, 1, 0))); g.position.copy(ojo).sub(tablet.camara.position.clone().applyQuaternion(g.quaternion)); g.updateMatrixWorld(true); for (const e of pegadas) e.grupo.visible = false; retratar(k); for (const e of pegadas) e.grupo.visible = true; g.position.copy(p); g.quaternion.copy(q); g.updateMatrixWorld(true);
+}
+// ---------- Marta ----------
+const mostrador = new Mostrador({ escena, tablet, avisar, opciones, vibrar: (f, ms) => vibrar(otra(), f, ms), alTerminar: () => ir('fin') }); let vozJefe = null;
+function elegirFicha() { // la primera partida, siempre la 1; después al azar sin repetir. En modo examen se puede fijar
+  if (opciones.examen && opciones.ficha > 0) return opciones.ficha;
+  const u = Number(localStorage.getItem('rodi.ultimaFicha')) || 0; let n = 1; if (u) do n = 1 + Math.floor(Math.random() * 5); while (n === u);
+  localStorage.setItem('rodi.ultimaFicha', n); return n;
+}
+function terminarCharla(p) { // valoración del jefe, con tus frases
+  tablet.mostrar(null); const c = partida.charla, quien = partida; Object.assign(p, { charla: c, pagina: c ? 'charla' : 'revision', valora: null, valorando: !!c?.turnos }); if (!c?.turnos) return;
+  partida.valora.then((v) => {
+    if (partida !== quien || fase !== 'fin') return; tablet.poner({ valora: v, valorando: false }); if (!v) return;
+    vozJefe = locutor(IA.vozMecanico, audio(), audio().destination); vozJefe.decir(v.bien); vozJefe.decir(v.mejorar); vozJefe.fin().catch(() => {});
+  });
 }
 let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
 
@@ -353,7 +387,7 @@ function gesto() {
   return null;
 }
 function ayudar(dt) {
-  if (opciones.examen || fase === 'fin') return;
+  if (opciones.examen || fase === 'fin' || fase === 'charla') return;
   ocio += dt;
   if (!pista && !pistaVista && ocio > AYUDA_SEGUNDOS) { const g = gesto(); pistaVista = true; if (g) pista = { a: g[0], b: g[1], t: 0 }; }
   if (!pista) return;
@@ -369,6 +403,7 @@ function cerrar() {
   const necesario = suma(TRABAJOS.filter((x) => x.necesario)), ofrecido = suma(TRABAJOS.filter((x) => t.includes(x.id)));
   const sobran = TRABAJOS.filter((x) => !x.necesario && t.includes(x.id)), faltan = TRABAJOS.filter((x) => x.necesario && !t.includes(x.id)), fallos = p.fallosUrgencia.neumatico + p.fallosUrgencia.pastilla;
   const fila = { id: p.id, fecha: p.fecha, escenario: p.caso, examen: p.examen, duracion_min: min.toFixed(1), exterior_mm: caso.exterior, centro_mm: caso.centro, interior_mm: caso.interior, pastilla_mm: caso.pastilla, intentos_foto_neumatico: p.fotos.neumatico, intentos_foto_pastilla: p.fotos.pastilla, fallos_urgencia: fallos, fallos_herramienta: p.fallosHerramienta, ofrecido_eur: ofrecido, necesario_eur: necesario };
+  const c = p.charla; if (c) Object.assign(fila, { ficha: `${c.ficha} ${c.nombre}`, decision: c.decision, motivo: c.motivo, resultado_ideal: c.bueno, confianza: c.confianza.join(' '), criterios: Object.keys(c.criterios).filter((k) => c.criterios[k]).join(' '), secretos: c.secretos.join(' '), consejos: c.consejos, consejos_mostrados: c.mostrados.join(' | '), ensenado: c.ensenado.join(' '), turnos: c.turnos, charla_s: c.segundos, espera_media_s: c.esperas.length ? (c.esperas.reduce((a, b) => a + b, 0) / c.esperas.length / 1000).toFixed(1) : '' });
   localStorage.setItem(CLAVE_PARTIDAS, JSON.stringify([...JSON.parse(localStorage.getItem(CLAVE_PARTIDAS) || '[]'), fila]));
   return [
     { t: `Duración: ${Math.max(1, Math.round(min))} min. Medidas completas.` },
@@ -377,7 +412,6 @@ function cerrar() {
     { t: `Presupuesto: ${ofrecido} €. Lo necesario son ${necesario} €.`, ok: ofrecido === necesario && !sobran.length },
     ...sobran.map((x) => ({ t: `${x.nombre}: nadie las ha revisado. Vender algo innecesario resta puntos.`, ok: false })),
     ...faltan.map((x) => ({ t: `Falta: ${x.nombre.toLowerCase()}.`, ok: false })),
-    { t: 'La conversación con Marta llega en la fase 2.' },
   ];
 }
 
@@ -466,7 +500,7 @@ export async function entrar(alSalir, seguir = false) {
     apuntar();
   });
   Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); devolver(); anims = []; velo.visible = false; if (T) T.grupo.visible = false; fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); vozJefe?.callar(); mostrador.parar(); devolver(); anims = []; velo.visible = false; if (T) T.grupo.visible = false; fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
   // Vía de imagen clásica, la misma que se prueba en el simulador. La nueva (projection layer) es la sospechosa de que la vista quede vacía tras un corte; sin confirmar.
   try { delete XRWebGLBinding.prototype.createProjectionLayer; } catch { /* no existe */ }
   await renderer.xr.setSession(s);
@@ -521,10 +555,10 @@ function fotograma(t, marco) {
   } else if (T && fase) {
     orientarReflejos(T);
     if (fase === 'nacer') { nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir(alNacer); if (alNacer !== 'orden') avisar('Seguimos donde lo dejaste.', 'bien'); } }
-    T.marta.userData.cada(t / 1000); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); asomar(p); velo.position.copy(cabeza); }
+    T.marta.cada(dt); if (fase === 'charla') mostrador.cada(dt, cabeza, pose && new THREE.Quaternion().copy(pose.transform.orientation)); else if (cabeza) T.marta.mirar(cabeza); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); asomar(p); velo.position.copy(cabeza); }
     const o = otra();
     inclActual += ((fase.startsWith('foto') ? inclFoto : inclinacion) - inclActual) * Math.min(1, dt * 6); // en las fotos la tablet se pone vertical
-    if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclActual)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); }
+    if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclActual)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); if (fase === 'charla') mostrador.girar(dt, o, cabeza); }
     if (fase !== 'nacer') {
       const b = buena(); let toca = null;
       if (b && !sujeto && tablet.grupo.visible) toca = tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)); else { tablet.punto = null; if (tablet.sobre) { tablet.sobre = null; tablet.sucia = true; } }
@@ -547,4 +581,4 @@ function fotograma(t, marco) {
 escena.add(rayo); rayo.frustumCulled = false;
 
 // Acceso para las pruebas automáticas
-window.juego = { saltar: (f) => ir(f), montar, aroFoto, get viendo() { return viendo; }, get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, THREE, ocio: (s) => { ocio = s; }, fantasma };
+window.juego = { saltar: (f) => ir(f), montar, aroFoto, get viendo() { return viendo; }, get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, mostrador, opciones, fotoSola, THREE, ocio: (s) => { ocio = s; }, fantasma };

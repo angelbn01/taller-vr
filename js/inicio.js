@@ -2,10 +2,23 @@
 import * as THREE from 'three';
 import { entrar, opciones, medida, preparar, nombrePaso, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
 import { cargarRecursos, logoApilado } from './taller.js';
+import { estadoMicro, pedirMicro } from './mostrador.js';
+import { hayClave, conectar, completarConexion, claveCompartida, saldo } from './ia.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
 const $ = (id) => document.getElementById(id), decir = (t) => { $('estado').textContent = t; };
-for (const k of ['zurdo', 'examen', 'habitacion']) { $(k).checked = opciones[k] = (localStorage.getItem('rodi.' + k) ?? (k === 'habitacion' ? '1' : '0')) === '1'; $(k).onchange = () => { opciones[k] = $(k).checked; localStorage.setItem('rodi.' + k, opciones[k] ? '1' : '0'); }; }
+for (const k of ['zurdo', 'examen', 'habitacion', 'consejos']) { $(k).checked = opciones[k] = (localStorage.getItem('rodi.' + k) ?? (k === 'habitacion' || k === 'consejos' ? '1' : '0')) === '1'; $(k).onchange = () => { opciones[k] = $(k).checked; localStorage.setItem('rodi.' + k, opciones[k] ? '1' : '0'); }; }
+$('ficha').value = opciones.ficha = Number(localStorage.getItem('rodi.ficha')) || 0; $('ficha').onchange = () => { opciones.ficha = Number($('ficha').value); localStorage.setItem('rodi.ficha', opciones.ficha); };
+const verFicha = () => { $('cualFicha').hidden = !$('examen').checked; }; $('examen').addEventListener('change', verFicha); verFicha();
+// La voz de Marta: conexión con OpenRouter y permiso del micrófono
+async function verMarta() {
+  const clave = hayClave(), micro = await estadoMicro(); $('conectar').hidden = clave; $('micro').hidden = micro === 'granted';
+  $('marta').textContent = clave && micro === 'granted' ? 'Lista para hablar.' : [!clave && 'Falta conectar con OpenRouter.', micro === 'denied' ? 'El micrófono está bloqueado: permítelo en el candado de la barra de direcciones.' : micro !== 'granted' && 'Falta permitir el micrófono.'].filter(Boolean).join(' ');
+  if (clave) saldo().then(({ queda }) => { if (queda !== null) $('marta').textContent += ` Saldo: ${queda.toFixed(2).replace('.', ',')} $.`; }).catch(() => { $('marta').textContent = 'La conexión con OpenRouter no responde. Revisa el wifi o vuelve a conectarla.'; $('conectar').hidden = claveCompartida(); });
+}
+$('conectar').onclick = () => conectar();
+$('micro').onclick = async () => { try { await pedirMicro(); } catch { /* lo cuenta verMarta */ } verMarta(); };
+completarConexion().catch((e) => decir(e.message)).then(verMarta);
 const admite = async (m) => { try { return !!(await navigator.xr?.isSessionSupported(m)); } catch { return false; } };
 
 async function mirarGafas() {
@@ -37,7 +50,7 @@ $('ordenador').onclick = async () => {
 };
 $('csv').onclick = () => {
   const f = JSON.parse(localStorage.getItem(CLAVE_PARTIDAS) || '[]'); if (!f.length) return decir('Todavía no hay partidas terminadas.');
-  const c = Object.keys(f[0]), csv = '\ufeff' + [c, ...f.map((x) => c.map((k) => x[k]))].map((l) => l.join(';')).join('\r\n');
+  const c = [...new Set(f.flatMap(Object.keys))], csv = '\ufeff' + [c, ...f.map((x) => c.map((k) => String(x[k] ?? '').replace(/[;\r\n]+/g, ',')))].map((l) => l.join(';')).join('\r\n');
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'rodi_partidas.csv' }); a.click(); URL.revokeObjectURL(a.href);
 };
 localStorage.removeItem('rodi.zona'); // de la versión anterior

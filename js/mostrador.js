@@ -1,0 +1,173 @@
+// Escena 9: el mostrador. Marta delante, el micrófono, su voz y lo que se le enseña con la tablet.
+import * as THREE from 'three';
+import { IA } from './config.js';
+import { hayClave, transcribir, locutor, valorar } from './ia.js';
+import { Charla, cargarGuion, MINUTOS } from './charla.js';
+import { VOZ_MARTA, CONSEJO_CADA, ATASCO, ATASCOS, PIEZA_NUEVA, TRABAJOS, LIMITE_LEGAL, JEFE, DECISIONES, NOMBRE_CRITERIO } from './contenido.js';
+import { audio, cargarVoz, callar, sonido } from './sonido.js';
+
+const V = THREE.Vector3, mm = (x) => x.toString().replace('.', ',');
+const ORIGEN = [3.7, 1.55], DISTANCIA = 1.25; // dónde está Marta en el taller y a qué distancia del centro de la zona se pone
+const RUIDO = /subt[ií]tul|amara\.org|gracias por ver|suscr[ií]b/i; // lo que el transcriptor se inventa cuando hay silencio
+const FIJAS = ['no_oido', 'tiempo', 'mmm', 'a_ver', 'hola_1', 'hola_2', 'hola_3', 'hola_4', 'hola_5'];
+
+// Antes de entrar: el permiso del micrófono se pide una vez en la página, para que no salte en plena partida.
+export const pedirMicro = async () => { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); };
+export const estadoMicro = async () => { try { return (await navigator.permissions.query({ name: 'microphone' })).state; } catch { return 'prompt'; } };
+export const prepararCharla = () => Promise.allSettled([cargarGuion(), ...FIJAS.map((k) => cargarVoz('marta_' + k))]);
+
+export class Mostrador {
+  constructor({ escena, tablet, avisar, vibrar, opciones, alTerminar }) {
+    Object.assign(this, { tablet, avisar, vibrar, opciones, alTerminar, estado: 'fuera', n: 0 });
+    this.telon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 10), new THREE.MeshBasicMaterial({ color: '#000', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false })); this.telon.renderOrder = 997; this.telon.frustumCulled = false; this.telon.visible = false; escena.add(this.telon);
+    // Piloto del micrófono sobre la tablet: crece con la voz
+    this.piloto = new THREE.Mesh(new THREE.CircleGeometry(0.009, 24), new THREE.MeshBasicMaterial({ color: '#d8342b' })); this.piloto.position.set(0, 0.142, 0.002); this.piloto.visible = false; tablet.grupo.add(this.piloto);
+  }
+
+  // ---------- Escena ----------
+  empezar({ T, zona, partida, caso, ficha }) {
+    this.parar(); Object.assign(this, { T, zona, partida, caso, ficha, estado: 'telon', reloj: 0, montado: false, charla: null, fallos: 0 });
+    this.tablet.poner({ estado: 'antes', ver: null, clave: hayClave(), aviso: null });
+  }
+  colocar() { // el taller gira alrededor de la zona: ahora estás delante del mostrador
+    const { T, zona } = this, z = zona.fondo / 2 - DISTANCIA, m = T.marta.grupo; T.mundo.rotation.y = Math.PI / 2; T.mundo.position.set(-ORIGEN[1], 0, z + ORIGEN[0]);
+    m.rotation.y = -Math.PI / 2; T.marta.sentir('neutra'); this.montado = true;
+  }
+  parar() { // deja el taller como estaba y cierra el micrófono
+    this.n++; this.voz?.callar(); this.voz = null; this.cortarFija(); this.cerrarMicro(); this.telon.visible = this.piloto.visible = false; this.estado = 'fuera'; this.saliendo = null;
+    if (this.T) { const m = this.T.marta; this.T.mundo.rotation.y = 0; this.T.mundo.position.set(0, 0, 0); m.grupo.rotation.y = -Math.PI / 2 - 0.25; m.sentir('neutra'); m.nivel = 0; m.quiereInclinar = 0; } this.montado = false;
+  }
+  get activa() { return ['oye', 'graba', 'piensa', 'habla'].includes(this.estado); }
+
+  // ---------- Sonido: la voz sale de su boca ----------
+  montarAudio() {
+    const ctx = (this.ctx = audio()); if (this.salida) return;
+    this.panner = new PannerNode(ctx, { panningModel: 'HRTF', distanceModel: 'inverse', refDistance: 1.2, rolloffFactor: 0.6 }); this.medidor = new AnalyserNode(ctx, { fftSize: 512 }); this.salida = new GainNode(ctx, { gain: 1.25 });
+    this.salida.connect(this.medidor); this.salida.connect(this.panner).connect(ctx.destination); this.onda = new Float32Array(512); this.ondaMicro = new Float32Array(512);
+  }
+  cortarFija() { if (this.fija) { const f = this.fija; this.fija = null; f.onended = null; try { f.stop(); } catch { /* ya había acabado */ } } }
+  async fijaDe(k) { // frase ya grabada
+    const b = await cargarVoz('marta_' + k); if (!b) return; this.cortarFija(); const f = this.ctx.createBufferSource(); f.buffer = b; f.connect(this.salida); this.fija = f; f.start();
+    await new Promise((ok) => { f.onended = ok; setTimeout(ok, b.duration * 1000 + 400); }); if (this.fija === f) this.fija = null;
+  }
+  async abrirMicro() {
+    if (this.corriente) return;
+    this.corriente = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    this.entrada = this.ctx.createMediaStreamSource(this.corriente); this.oido = new AnalyserNode(this.ctx, { fftSize: 512 }); this.entrada.connect(this.oido);
+  }
+  cerrarMicro() { if (this.grabadora?.state === 'recording') { this.grabadora.onstop = null; this.grabadora.stop(); } this.grabadora = null; this.entrada?.disconnect(); this.corriente?.getTracks().forEach((t) => t.stop()); this.corriente = this.entrada = this.oido = null; }
+
+  // ---------- Conversación ----------
+  poner(estado) { this.estado = estado; this.ocio = 0; this.tablet.poner({ estado }); }
+  async saludar() {
+    if (this.estado !== 'antes') return; const n = this.n; this.poner('habla'); callar();
+    try {
+      const G = await cargarGuion(); this.montarAudio(); if (n !== this.n) return;
+      this.charla = new Charla(G, this.ficha, this.partida.trabajos); Object.assign(this, { tiempo: 0, avisado: false, ensenado: new Set(), ultimoConsejo: -99, consejos: [], esperas: [], pendiente: null, mostrando: 0, silencio: false, atascados: new Set() });
+      await this.abrirMicro().catch((e) => { this.sinMicro = true; console.warn('micro', e.name); }); if (n !== this.n) return;
+      if (this.sinMicro && !this.corriente) this.avisar('No tengo permiso para usar el micrófono. Sal, pulsa «Activar micrófono» en la página y vuelve a entrar.', 'mal');
+      this.T.marta.sentir(this.ficha === 1 ? 'desconfiada' : this.ficha === 5 ? 'duda' : 'neutra'); if (this.ficha === 2) this.T.marta.hacer('mira_reloj');
+      await this.fijaDe('hola_' + this.ficha); if (n === this.n && this.estado === 'habla') this.poner('oye');
+    } catch (e) { if (n === this.n) { console.warn(e); this.poner('antes'); this.avisar('No he podido cargar a Marta. Inténtalo otra vez.', 'mal'); } }
+  }
+  pulsar() { // gatillo apretado: a hablar
+    if (this.estado === 'habla' && this.charla && !this.charla.decision) { this.voz?.callar(); this.cortarFija(); this.poner('oye'); }
+    if (this.estado !== 'oye' || !this.corriente || this.silencio) return false;
+    const tipo = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), g = (this.grabadora = new MediaRecorder(this.corriente, tipo ? { mimeType: tipo, audioBitsPerSecond: 32000 } : {})), trozos = [], t0 = performance.now(), n = this.n; this.pico = 0;
+    g.ondataavailable = (e) => trozos.push(e.data);
+    g.onstop = () => { if (n !== this.n) return; const t = performance.now(); if (t - t0 < 620 || this.pico < 0.004) { this.poner('oye'); this.avisar(t - t0 < 620 ? 'Mantén el gatillo apretado mientras hablas.' : 'No te oigo. Habla más cerca del micrófono.'); return; } this.procesar({ blob: new Blob(trozos, { type: g.mimeType }), t0: t }); };
+    g.start(); this.poner('graba'); this.vibrar(0.5, 40); this.tablet.poner({ aviso: null }); return true;
+  }
+  soltar() { if (this.estado === 'graba' && this.grabadora?.state === 'recording') { const g = this.grabadora, n = this.n; setTimeout(() => { if (n === this.n && g.state === 'recording') g.stop(); }, 220); /* un poco más, para no comerse la última palabra */ this.vibrar(0.25, 30); this.T.marta.hacer('asiente'); this.estado = 'cierra'; this.tablet.poner({ estado: 'piensa' }); } }
+
+  pantalla() { // lo que hay ahora en la tablet, contado para la IA
+    const v = this.tablet.e.ver, c = this.caso, min = Math.min(c.exterior, c.centro, c.interior), pieza = this.tablet.e.pieza;
+    const que = {
+      neumatico: `una foto de uno de tus neumáticos por la parte de dentro: ahí casi no queda dibujo, ${mm(min)} milímetros. El mínimo legal es ${mm(LIMITE_LEGAL)}. Por fuera parece que está mejor`,
+      pastilla: `una foto de la pastilla de freno de tu coche: queda una capa muy fina, ${mm(c.pastilla)} milímetros`,
+      comparar: pieza === 'neumatico' ? `dos fotos juntas: tu neumático, muy liso por dentro, ${mm(min)} milímetros, y uno nuevo, de ${PIEZA_NUEVA.neumatico}` : `dos fotos juntas: tu pastilla de freno, de ${mm(c.pastilla)} milímetros, y una nueva, de ${PIEZA_NUEVA.pastilla}. La tuya está casi acabada`,
+      precio: `el presupuesto: ${TRABAJOS.filter((t) => this.partida.trabajos.includes(t.id)).map((t) => `${t.nombre} ${t.precio} euros`).join(', ')}. Total ${TRABAJOS.filter((t) => this.partida.trabajos.includes(t.id)).reduce((s, t) => s + t.precio, 0)} euros`,
+    }[v];
+    return que ? { id: v === 'comparar' ? 'comparar_' + pieza : v, que, prueba: v !== 'precio', ve: this.mostrando > 0.3 } : null;
+  }
+  // entra audio (blob), texto (pruebas) o nada (solo enseña la tablet, o se acaba el tiempo)
+  async procesar({ blob, texto = '', t0 = performance.now(), cierre = false }) {
+    const n = this.n, c = this.charla, tablet = this.pantalla(); this.poner('piensa'); let voz, sono = false;
+    const mmm = setTimeout(() => { if (n === this.n && this.estado === 'piensa' && !sono) this.fijaDe(tablet?.ve ? 'a_ver' : 'mmm'); }, 1100);
+    try {
+      if (blob) { texto = (await transcribir(blob)).texto; if (n !== this.n) return; if (!texto || RUIDO.test(texto)) throw new Error('vacío'); }
+      if (tablet?.ve) this.ensenado.add(tablet.id);
+      voz = this.voz = locutor(IA.voces[0], this.ctx, this.salida, (t) => { sono = true; clearTimeout(mmm); this.cortarFija(); if (n === this.n) { this.esperas.push(Math.round(t - t0)); if (this.estado === 'piensa') this.poner('habla'); } });
+      const d = await c.turno({ texto, tablet, segundos: this.tiempo, cierre }, (f) => { if (n === this.n) voz.decir(f); }); if (n !== this.n) return;
+      this.fallos = 0; const m = this.T.marta; m.sentir(d.emocion === 'neutra' && c.confianza < 30 ? 'desconfiada' : d.emocion); if (d.gesto !== 'ninguno' && (d.gesto !== 'senala_tablet' || tablet?.ve)) m.hacer(d.gesto);
+      if (d.consejo && !d.decision) this.pendiente = d.consejo;
+      await voz.fin(); if (n !== this.n) return;
+      if (c.decision) return this.acabar(); // aunque el jugador haya cortado la frase
+      if (this.voz === voz && ['habla', 'piensa'].includes(this.estado)) this.poner('oye');
+    } catch (e) {
+      clearTimeout(mmm); if (n !== this.n) return; console.warn('charla:', e.message); voz?.callar();
+      if (c.decision) return this.acabar(); // decidió, pero falló su voz: queda escrito en la tablet
+      if (e.message !== 'vacío') this.fallos++;
+      if (cierre) { c.decision = 'se_lo_piensa'; c.motivo = 'Se ha tenido que ir antes de decidir.'; return this.acabar(); }
+      this.poner('habla'); await this.fijaDe('no_oido'); if (n !== this.n) return; if (this.estado === 'habla') this.poner('oye');
+      if (this.fallos >= 2) { this.tablet.poner({ salir: true }); this.avisar('No llega la voz de Marta. Revisa el wifi, o termina sin hablar.', 'mal'); }
+    }
+  }
+  async seAcabaElTiempo() { const n = this.n; this.avisado = true; this.poner('habla'); this.T.marta.hacer('mira_reloj'); await this.fijaDe('tiempo'); if (n === this.n && this.estado === 'habla') this.poner('oye'); this.margen = 15; }
+  acabar() {
+    const c = this.charla; this.estado = 'despide'; this.cerrarMicro(); this.saliendo = c.decision === 'se_va' ? 0.8 : 1.6;
+    this.partida.charla = { ficha: c.f.n, nombre: c.f.nombre, bueno: c.f.bueno, maximo: c.f.maximo, decision: c.decision, motivo: c.motivo, criterios: c.criterios, confianza: c.curva, secretos: [...c.secretos], totalSecretos: Object.keys(c.f.secretos).length, segundos: Math.round(this.tiempo), turnos: c.turnos, ensenado: [...this.ensenado], consejos: this.opciones.consejos && !this.opciones.examen, mostrados: this.consejos, esperas: this.esperas };
+    const total = `Situación de Marta: ${c.f.situacion}\nLo que solo contaba si le preguntaban: ${Object.values(c.f.secretos).join(' ')}\nMáximo que podía gastar: ${c.f.maximo} euros. Lo mejor que se podía conseguir: ${DECISIONES[c.f.bueno]}.\nResultado: ${DECISIONES[c.decision]}. Motivo de Marta: ${c.motivo}\nCriterios conseguidos: ${Object.entries(c.criterios).filter(([, v]) => v).map(([k]) => NOMBRE_CRITERIO[k]).join(', ') || 'ninguno'}.\nLe enseñó en la tablet: ${[...this.ensenado].join(', ') || 'nada'}.\n\nCONVERSACIÓN\n${c.lineas.map((l) => `${l.quien}: ${l.t}`).join('\n')}`;
+    this.partida.valora = c.turnos ? valorar(JEFE, total).catch((e) => { console.warn('valoración:', e.message); return null; }) : Promise.resolve(null);
+  }
+  salir() { this.partida.charla ??= null; this.alTerminar(); }
+
+  // Dar la vuelta a una tablet con un mando en la mano es incómodo: basta con estirar el brazo hacia Marta o girar la muñeca
+  girar(dt, mano, cabeza) {
+    const g = this.tablet.grupo, puede = this.activa && this.tablet.e.ver && this.montado && cabeza; let quiere = false;
+    if (puede) {
+      const boca = this.T.marta.grupo.localToWorld(new V(0, 1.42, 0.1)), alla = boca.clone().sub(cabeza).setY(0).normalize(), lejos = mano.posicion.clone().sub(cabeza).dot(alla), muneca = Math.abs(new V(1, 0, 0).applyQuaternion(mano.grupo.quaternion).y);
+      quiere = this.vuelta ? lejos > 0.42 || muneca > 0.55 : lejos > 0.5 || muneca > 0.8; this.hacia = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(boca, g.position, new V(0, 1, 0)));
+    }
+    this.vuelta = quiere; this.giro = THREE.MathUtils.damp(this.giro || 0, quiere ? 1 : 0, 9, dt); if (this.giro > 0.01 && this.hacia) { g.quaternion.slerp(this.hacia, this.giro); g.updateMatrixWorld(true); }
+  }
+
+  // ---------- Cada fotograma ----------
+  cada(dt, cabeza, giro) {
+    this.reloj += dt; const { T, tablet } = this; if (!T || this.estado === 'fuera') return;
+    if (this.estado === 'telon') { // fundido a negro, cambio de sitio y vuelta
+      const t = this.reloj, k = t < 0.5 ? t / 0.5 : t < 0.8 ? 1 : 1 - (t - 0.8) / 0.7; if (t > 0.55 && !this.montado) this.colocar();
+      this.telon.visible = k > 0; this.telon.material.opacity = Math.min(1, k); if (cabeza) this.telon.position.copy(cabeza); if (t > 1.5) { this.telon.visible = false; this.poner('antes'); } return;
+    }
+    const m = T.marta, boca = m.grupo.localToWorld(new V(0, 1.45, 0.12));
+    if (cabeza) { // se gira hacia ti si te mueves mucho
+      const p = m.grupo.parent.worldToLocal(cabeza.clone()).sub(m.grupo.position), a = Math.atan2(p.x, p.z), d = Math.atan2(Math.sin(a - m.grupo.rotation.y), Math.cos(a - m.grupo.rotation.y)); if (Math.abs(d) > 0.45) this.gira = true; else if (Math.abs(d) < 0.08) this.gira = false; if (this.gira) m.grupo.rotation.y += d * Math.min(1, dt * 2.5);
+    }
+    // ¿Le estás enseñando la pantalla?
+    const pos = tablet.grupo.getWorldPosition(new V()), cara = new V(0, 0, 1).applyQuaternion(tablet.grupo.quaternion), hacia = boca.clone().sub(pos), d = hacia.length(), ve = !!tablet.e.ver && d < 1.9 && cara.angleTo(hacia) < 0.95;
+    const antes = this.mostrando; this.mostrando = ve ? Math.min(9, this.mostrando + dt) : Math.max(0, Math.min(0.5, this.mostrando) - dt * 2); const viendo = this.mostrando > 0.3;
+    if (this.activa && antes <= 0.3 && viendo) { this.vibrar(0.3, 50); tablet.poner({ mira: true }); if (this.estado === 'oye') m.hacer('senala_tablet', 1.8); } else if (antes > 0.3 && !viendo) tablet.poner({ mira: false });
+    m.quiereInclinar = viendo ? 1 : 0; if (viendo) m.mirar(pos); else if (cabeza) m.mirar(cabeza);
+    // Voz y boca
+    if (this.salida && cabeza) {
+      const r = boca.sub(cabeza).applyQuaternion(giro.clone().invert()), P = this.panner; P.positionX.value = r.x; P.positionY.value = r.y; P.positionZ.value = r.z;
+      this.medidor.getFloatTimeDomainData(this.onda); let s = 0; for (const x of this.onda) s += x * x; m.nivel = Math.max(0, Math.sqrt(s / 512) - 0.008) * 4.5;
+    }
+    if (this.estado === 'graba' && this.oido) { this.oido.getFloatTimeDomainData(this.ondaMicro); let s = 0; for (const x of this.ondaMicro) s += x * x; const l = Math.sqrt(s / 512); this.pico = Math.max(this.pico, l); this.piloto.visible = true; this.piloto.scale.setScalar(0.8 + Math.min(1.4, l * 14)); if ((this.ocio += dt) > 40) this.soltar(); } else this.piloto.visible = false;
+    if (this.saliendo !== null && (this.saliendo -= dt) < 0) { this.saliendo = null; this.alTerminar(); return; }
+    if (!this.activa || !this.charla) return;
+    this.tiempo += dt;
+    if (this.estado === 'oye') {
+      this.ocio += dt;
+      if (!this.avisado && this.tiempo > MINUTOS * 60) return void this.seAcabaElTiempo();
+      if (this.avisado && this.margen !== undefined && (this.margen -= dt) < 0) { this.margen = undefined; return void this.procesar({ cierre: true }); }
+      const p = viendo && this.mostrando > 2.6 && this.pantalla(); if (p && !this.ensenado.has(p.id)) return void this.procesar({}); // se la enseñas sin decir nada: ella comenta
+      this.aconsejar();
+    }
+  }
+  aconsejar() {
+    if (!this.opciones.consejos || this.opciones.examen || this.tiempo - this.ultimoConsejo < CONSEJO_CADA || this.ocio < 1.2) return;
+    let t = this.pendiente; if (!t && this.ocio > ATASCO) { const c = this.charla, k = !c.secretos.size && c.turnos < 3 ? 'usa' : !c.visto.size ? 'foto' : !this.ensenado.has('precio') && !c.criterios.puede_pagar ? 'precio' : 'decidir'; if (!this.atascados.has(k)) { this.atascados.add(k); t = ATASCOS[k]; } }
+    if (!t) return; this.pendiente = null; this.ultimoConsejo = this.tiempo; this.consejos.push(t); this.vibrar(0.3, 120); sonido.clic(); this.avisar(t, 'consejo');
+  }
+}

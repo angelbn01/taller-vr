@@ -77,3 +77,24 @@ export const INSTRUCCIONES = {
   urgencia: 'Coge una etiqueta con el gatillo. Apunta a la rueda y aprieta otra vez. Repite con la pastilla.',
   presupuesto: 'Apunta a un trabajo y aprieta el gatillo para añadirlo o quitarlo.',
 };
+
+// ---------- Conversación con Marta. Su personalidad y las cinco fichas están en marta.md ----------
+export const PIEZA_NUEVA = { neumatico: 8, pastilla: 11 }; // mm de una pieza nueva, para comparar
+export const IDEAS = ['Pregunta primero. ¿Para qué usa el coche?', 'Enseña antes de hablar de precio.', 'Separa lo urgente de lo que puede esperar.'];
+// Frases fijas de Marta, ya grabadas en voz/marta_*.mp3
+export const VOZ_MARTA = {
+  no_oido: 'Perdona, no te he oído, ¿me lo repites?',
+  tiempo: 'Perdona, me tengo que ir. ¿En qué quedamos?',
+  mmm: 'Mmm…',
+  a_ver: 'A ver…',
+};
+export const CONSEJO_CADA = 30, ATASCO = 15; // segundos
+export const ATASCOS = { usa: 'Aún no sabes para qué usa el coche.', foto: 'Tienes fotos: ábrelas y estira el brazo hacia ella.', precio: 'Marta aún no sabe cuánto cuesta.', decidir: 'Pregúntale qué quiere hacer.' };
+export const DECISIONES = {
+  acepta_todo: 'Marta acepta los neumáticos y las pastillas', solo_neumaticos: 'Marta acepta solo los neumáticos',
+  se_lo_piensa: 'Marta se lleva el presupuesto y se lo piensa', se_va: 'Marta se ha ido',
+};
+export const NOMBRE_CRITERIO = { entiende: 'Lo entiende', cree: 'Se lo cree', le_importa: 'Le importa', puede_pagar: 'Puede pagarlo' };
+export const JEFE = `Eres el jefe de taller de Rodi. Has escuchado a un mecánico hablar con una clienta, Marta, y le das una valoración breve, cercana y honesta. Tratas de tú. Español de España, frases cortas, sin tecnicismos de ventas ni nombres internos de campos.
+Vender no es el objetivo: un buen no, bien informado, vale más que un sí con presión. Si Marta no tenía dinero para todo, lo correcto era priorizar los neumáticos, avisar del riesgo de los frenos con calma y darle una cita cercana. No inventes nada que no esté en la conversación. Antes de escribir "mejorar", repasa la charla en orden: no le pidas algo que sí hizo ni le digas que lo hizo tarde si lo hizo al principio. Si todo fue bien, propón un detalle para la próxima. Háblale directamente: enseñaste, prueba a preguntar.
+Campos: "bien": lo mejor que ha hecho, una frase. "mejorar": lo más importante que puede mejorar, una frase. "dijiste": una frase textual del mecánico que se podía decir mejor, copiada tal cual y corta; si no hay ninguna, cadena vacía. "mejor": cómo decirla mejor, una frase; si no hay, cadena vacía. Máximo 25 palabras por campo.`;

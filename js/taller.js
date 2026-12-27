@@ -1,7 +1,9 @@
 // Todo lo que se ve del taller, a escala real. Ejes de "mundo": x a lo largo del coche (morro hacia -x),
 // y arriba, z hacia el jugador. El origen es el centro del lado marcado; la zona ocupa z de 0 a "fondo".
 import * as THREE from 'three';
+import { Marta } from './marta.js';
 import { COLORES } from './config.js';
+import { PIEZA_NUEVA } from './contenido.js';
 const SELLO = new URL(import.meta.url).search; // versión publicada: evita mezclar archivos viejos y nuevos
 
 const V = THREE.Vector3, C = COLORES;
@@ -38,7 +40,7 @@ function lienzo(w, h, dibujar) {
   return t;
 }
 let texSombra;
-function sombra(w, d) { // sombra precalculada
+export function sombra(w, d) { // sombra precalculada
   texSombra ??= lienzo(64, 64, (x) => { const g = x.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,.55)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }); texSombra.userData.comun = true;
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: texSombra, transparent: true, depthWrite: false }));
   m.position.y = 0.004; return m;
@@ -46,7 +48,7 @@ function sombra(w, d) { // sombra precalculada
 
 // ---------- Materiales ----------
 // La luz del taller viene calculada de generar_taller.mjs: aquí no hay luces ni sombras que calcular, solo mostrarlas.
-const comunes = { env: { value: null }, conEnv: { value: 0 }, aSala: { value: new THREE.Matrix4() } }; // reflejo del taller y paso de la habitación al taller
+export const comunes = { env: { value: null }, conEnv: { value: 0 }, aSala: { value: new THREE.Matrix4() } }; // reflejo del taller y paso de la habitación al taller
 const TONO = 'vec3 tono(vec3 x){return 1.-exp(-1.55*x);}\n';
 const EN_SALA = 'uniform mat4 aSala; varying vec3 vP, vN, vO;', PONER_SALA = 'mat4 mS=aSala*modelMatrix; vP=(mS*vec4(position,1.)).xyz; vN=mat3(mS)*normal; vO=(aSala*vec4(cameraPosition,1.)).xyz;';
 const LEER_ENV = 'uniform samplerCube env; uniform float conEnv; uniform mat4 aSala;\n';
@@ -113,14 +115,14 @@ function edificio() {
 }
 
 // Marta: modelo suave hecho con generar_marta.py. Se carga una vez y se comparte entre partidas.
-let modelo = null, logo = null;
+export let modelo = null; let logo = null;
 let carga = null;
 export const cargarRecursos = () => (carga ??= traer().catch((e) => { carga = null; throw e; }));
 async function traer() {
   if (!logo) { const i = new Image(); i.src = 'img/logo.png'; await i.decode(); logo = i; }
   if (modelo) return;
   const nuevo = {}, imagen = async (u) => { const i = new Image(); i.src = u + SELLO; await i.decode(); return i; };
-  const [foto, brillo, luz, hormigon] = await Promise.all([...['coche', 'coche_brillo', 'luz', 'hormigon'].map((n) => imagen(`modelos/${n}.jpg`)), ...['marta', 'coche', 'guante', 'taller'].map((n) => leer(`modelos/${n}.bin`, nuevo))]);
+  const [foto, brillo, luz, hormigon] = await Promise.all([...['coche', 'coche_brillo', 'luz', 'hormigon'].map((n) => imagen(`modelos/${n}.jpg`)), ...['marta', 'coche', 'guante', 'taller', 'freno'].map((n) => leer(`modelos/${n}.bin`, nuevo))]);
   const tex = (i) => Object.assign(new THREE.Texture(i), { anisotropy: 4, needsUpdate: true }), map = tex(foto); map.colorSpace = THREE.SRGBColorSpace;
   const h = tex(hormigon); h.wrapS = h.wrapT = THREE.RepeatWrapping; h.anisotropy = 8; const l = tex(luz); l.anisotropy = 1; l.generateMipmaps = false; l.minFilter = THREE.LinearFilter; materiales(l, h);
   matCoche = materialCoche(map, tex(brillo)); matCoche.userData.comun = true; nuevo.coche.setAttribute('color', nuevo.cocheLuz);
@@ -128,7 +130,8 @@ async function traer() {
 }
 async function leer(url, destino) { // formato común de generar_marta.py y generar_coche.py
   const b = await (await fetch(url + SELLO)).arrayBuffer(), n = new DataView(b).getUint32(0, true), indice = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
-  for (const [id, { v, t, d, uv, uv2, crudo }] of Object.entries(indice)) {
+  for (const [id, { v, t, d, uv, uv2, crudo, huesos }] of Object.entries(indice)) {
+    if (id[0] === '_') { destino[id] = indice[id]; continue; }
     let o = 4 + n + d; if (crudo) { destino[id] = new THREE.BufferAttribute(new Uint8Array(b.slice(o, o + v * 4)), 4, true); continue; } const g = new THREE.BufferGeometry(); g.userData.comun = true;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 12)), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b.slice(o, o += v * 4)), 4, true));
@@ -136,25 +139,13 @@ async function leer(url, destino) { // formato común de generar_marta.py y gene
     else {
       const s = new Uint8Array(b.slice(o, o += v * 4)), c = new Float32Array(v * 3), k = new THREE.Color();
       for (let i = 0; i < v; i++) { k.setRGB(s[i * 4] / 255, s[i * 4 + 1] / 255, s[i * 4 + 2] / 255, THREE.SRGBColorSpace); c.set([k.r, k.g, k.b], i * 3); }
-      g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3)); if (/marta/.test(url)) g.setAttribute('gloss', new THREE.BufferAttribute(s.filter((_, i) => i % 4 === 3), 1, true));
     }
+    if (huesos) { g.setAttribute('skinIndex', new THREE.BufferAttribute(new Uint8Array(b.slice(o, o += v * 4)), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(new Uint8Array(b.slice(o, o += v * 4)), 4, true)); }
     if (uv2) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 8)), 2));
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.slice(o, o + t * 6)), 1)); destino[id] = g;
   }
 }
-function marta() {
-  const g = new THREE.Group(), mat = lambert('#ffffff', { vertexColors: true }), pieza = (id, padre, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(modelo[id], mat); m.position.set(x, y, z); padre.add(m); return m; };
-  pieza('cuerpo', g); g.add(sombra(0.75, 0.6));
-  const cabeza = pieza('cabeza', g, 0, 1.46, 0), ojos = pieza('ojos', cabeza, 0, 0.123, 0), brazo = pieza('brazo', g, -0.152, 1.31, -0.008), ante = pieza('ante', brazo, -0.045, -0.235, 0);
-  g.userData.cada = (t) => { // mira el reloj cada 12 s, respira y parpadea
-    const f = t % 12, k = THREE.MathUtils.smoothstep(f, 8, 8.7) - THREE.MathUtils.smoothstep(f, 10.6, 11.4), p = t % 3.7;
-    brazo.rotation.set(-0.75 * k, 0, 0.12 * k + 0.02 * Math.sin(t * 1.3)); ante.rotation.set(-1.45 * k - 0.12, 0.35 * k, 0.75 * k);
-    cabeza.rotation.set(0.34 * k + 0.02 * Math.sin(t * 0.9), -0.22 * k + 0.1 * (1 - k) * Math.sin(t * 0.45), 0.04 * Math.sin(t * 0.6));
-    ojos.scale.y = p > 3.55 ? Math.max(0.08, Math.abs((p - 3.625) / 0.075)) : 1; g.position.y = 0.003 * Math.sin(t * 1.6);
-  };
-  return g;
-}
-
 // ---------- Logo ----------
 // Filas de img/logo.png: posición vertical, ancho y alto de cada palabra
 const PALABRA = { RODI: [0, 770, 259], MOTOR: [267, 1222, 262], SERVICES: [537, 1613, 262] };
@@ -183,15 +174,14 @@ function coche() {
 const PISADA = ANCHO * 1.7, FILAS = [44, 128, 212], SURCOS = FILAS.map((y) => (0.5 - y / 256) * PISADA); // surcos en el dibujo (de 256) y su sitio en la rueda: los círculos salen de aquí
 function rueda() {
   const g = new THREE.Group(), R = RY;
-  const banda = lienzo(512, 256, (x) => { // arriba, cara exterior; abajo, interior (gastada)
+  const bandas = [false, true].map((nueva) => { const t = lienzo(512, 256, (x) => { // arriba, cara exterior; abajo, interior (gastada)
     x.fillStyle = '#2b2c2f'; x.fillRect(0, 0, 512, 256);
-    const d = x.createLinearGradient(0, 150, 0, 256); d.addColorStop(0, '#2f3033'); d.addColorStop(0.35, '#57585b'); d.addColorStop(1, '#6b6c6f'); x.fillStyle = d; x.fillRect(0, 150, 512, 106);
+    const d = x.createLinearGradient(0, 150, 0, 256); d.addColorStop(0, '#2f3033'); d.addColorStop(0.35, '#57585b'); d.addColorStop(1, '#6b6c6f'); if (!nueva) { x.fillStyle = d; x.fillRect(0, 150, 512, 106); }
     x.fillStyle = '#0a0a0b';
-    for (let i = 0; i < 8; i++) { x.save(); x.translate(i * 64, 0); x.transform(1, 0, 0.35, 1, 0, 0); x.fillRect(0, 0, 9, 30); x.fillRect(20, 60, 7, 26); x.fillRect(48, 88, 6, 24); x.fillRect(10, 146, 6, 20); x.restore(); }
-    FILAS.forEach((y, i) => { x.fillStyle = i === 2 ? '#38393c' : '#070708'; x.fillRect(0, y - 8, 512, 16); x.fillStyle = i === 2 ? '#7b7c80' : '#45474b'; x.fillRect(0, y - 10, 512, 2); x.fillRect(0, y + 8, 512, 2); });
-  });
-  banda.wrapS = THREE.RepeatWrapping; banda.repeat.x = 6;
-  const pisada = new THREE.Mesh(cilZ(R, PISADA, 56, R, true), lambert('#ffffff', { map: banda }));
+    for (let i = 0; i < 8; i++) { x.save(); x.translate(i * 64, 0); x.transform(1, 0, 0.35, 1, 0, 0); x.fillRect(0, 0, 9, 30); x.fillRect(20, 60, 7, 26); x.fillRect(48, 88, 6, 24); x.fillRect(10, 146, 6, 20); if (nueva) { x.fillRect(34, 170, 7, 28); x.fillRect(4, 226, 9, 30); } x.restore(); }
+    FILAS.forEach((y, i) => { x.fillStyle = i === 2 && !nueva ? '#38393c' : '#070708'; x.fillRect(0, y - 8, 512, 16); x.fillStyle = i === 2 && !nueva ? '#7b7c80' : '#45474b'; x.fillRect(0, y - 10, 512, 2); x.fillRect(0, y + 8, 512, 2); });
+  }); t.wrapS = THREE.RepeatWrapping; t.repeat.x = 6; t.userData.comun = true; return t; });
+  const pisada = new THREE.Mesh(cilZ(R, PISADA, 56, R, true), lambert('#ffffff', { map: bandas[0] }));
   const resto = new THREE.Mesh(modelo.rueda, brillante()); g.add(pisada, resto);
   // Tres puntos de medida en el borde delantero (-x), cada uno centrado en su surco
   const puntos = ['exterior', 'centro', 'interior'].map((id, i) => {
@@ -200,28 +190,20 @@ function rueda() {
   });
   const tuercas = [];
   for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.93, t = new THREE.Mesh(cilZ(0.011, 0.03, 6), brillante({ color: '#8f969d' })); t.position.set(Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.096); g.add(t); tuercas.push(t); }
-  return { grupo: g, pisada, resto, puntos, tuercas, R, SURCOS };
+  return { grupo: g, pisada, bandas, resto, puntos, tuercas, R, SURCOS };
 }
 
 function freno(mm) {
-  const g = new THREE.Group(), e = mm / 1000, m = new Mezcla(), D = 0.012;
-  m.add(cilZ(0.14, D * 2, 40), '#aab0b6').add(cilZ(0.075, 0.06, 24), '#7b7f84', 0, 0, 0.02).add(cilZ(0.032, 0.08, 16), '#5d6166', 0, 0, 0.03);
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.93; m.add(cilZ(0.006, 0.04, 8), '#d0d3d6', Math.cos(a) * 0.055, Math.sin(a) * 0.055, 0.06); }
-  g.add(m.malla());
-  // Pinza: x radial hacia fuera, y tangente, z eje. Mira hacia delante y un poco arriba.
-  const p = new THREE.Group(), k = new Mezcla(); p.rotation.z = Math.PI - 0.35;
-  for (const s of [1, -1]) {
-    const chapa = D + e + 0.0025, bloque = s > 0 ? 0.018 : 0.045;
-    k.add(caja(0.052, 0.125, 0.005), '#c3c8cc', 0.12, 0, s * chapa);
-    k.add(caja(0.075, 0.1, bloque), '#6d5548', 0.122, 0, s * (D + e + 0.005 + bloque / 2));
-  }
-  for (const y of [-0.042, 0.042]) k.add(caja(0.016, 0.016, 0.1), '#6d5548', 0.162, y, -0.012);
+  const g = new THREE.Group(), e = mm / 1000, D = 0.012, mat = brillante(); g.add(new THREE.Mesh(modelo.disco, mat));
+  // Pinza: x radial hacia fuera, y tangente, z eje. Mira hacia delante y un poco arriba. Las pastillas van aparte porque su grosor cambia.
+  const p = new THREE.Group(), k = new Mezcla(); p.rotation.z = Math.PI - 0.35; p.add(new THREE.Mesh(modelo.pinza, mat));
+  for (const s of [1, -1]) k.add(caja(0.054, 0.104, 0.005), '#aeb4ba', 0.1215, 0, s * (D + e + 0.0025)).add(caja(0.016, 0.125, 0.005), '#aeb4ba', 0.1405, 0, s * (D + e + 0.0025));
   p.add(k.malla());
-  const material = new THREE.Mesh(caja(0.047, 0.09, e), lambert('#1f1a18')); material.position.set(0.1225, 0, D + e / 2);
+  const material = new THREE.Mesh(caja(0.05, 0.096, e), lambert('#3a2a22')); material.position.set(0.1225, 0, D + e / 2);
   const otro = material.clone(); otro.position.z *= -1; p.add(material, otro);
   const punto = new THREE.Object3D(); punto.position.set(0.148, 0, D + e / 2);
   const chapa = new THREE.Object3D(); chapa.position.set(0.148, 0.056, D + e + 0.0025);
-  const anillo = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0018, 6, 20).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.interfaz })); anillo.position.copy(punto.position).x += 0.016; // por delante de la pinza, para que se vea entero
+  const anillo = new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0018, 6, 20).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ color: C.interfaz })); anillo.position.copy(punto.position).x += 0.008; anillo.add(new THREE.Mesh(new THREE.TorusGeometry(0.011, 0.0032, 6, 24).rotateY(Math.PI / 2).translate(-0.0042, 0, 0), new THREE.MeshBasicMaterial({ color: C.negro }))); // por delante de la pinza, para que se vea entero
   p.add(punto, chapa, anillo); g.add(p);
   return { grupo: g, pinza: p, material, punto, chapa, anillo };
 }
@@ -265,10 +247,15 @@ export function ajustarTaller(T, { ancho: w, fondo: d }) {
   T.carro.position.set(c(w / 2 - 0.3, 0.44, 0.95), 0, 0.42); T.soporte.position.set(-c(w / 2 - 0.32, 0.42, 0.9), 0, c(d - 0.32, 0.85, 1.4));
 }
 export function situarTaller(T, zona) { T.grupo.position.copy(zona.a).addScaledVector(zona.u, zona.ancho / 2); T.grupo.rotation.set(0, Math.atan2(zona.n.x, zona.n.z), 0); }
-export const orientarReflejos = (T) => { T.grupo.updateWorldMatrix(true, false); comunes.aSala.value.copy(T.grupo.matrixWorld).invert(); }; // si el taller se mueve, sus reflejos con él
+export const orientarReflejos = (T) => { T.mundo.updateWorldMatrix(true, false); comunes.aSala.value.copy(T.mundo.matrixWorld).invert(); }; // si el taller se mueve, sus reflejos con él
 export function frenoDe(T, mm) { // un freno por grosor de pastilla, ya fabricado
   if (!T.frenos[mm]) { T.frenos[mm] = freno(mm); T.frenos[mm].grupo.visible = false; T.buje.add(T.frenos[mm].grupo); }
   return T.frenos[mm];
+}
+// Para la comparación: enseña un momento la pieza nueva en el sitio de la gastada.
+export function piezaNueva(T, que, si) {
+  if (que === 'neumatico') T.rueda.pisada.material.map = T.rueda.bandas[si ? 1 : 0];
+  else { const n = frenoDe(T, PIEZA_NUEVA.pastilla); n.anillo.visible = false; n.grupo.visible = si; T.freno.grupo.visible = !si; }
 }
 // Deja el taller como nuevo sin fabricar ni borrar nada: en las gafas, hacerlo en plena partida provoca parones.
 export function renovarTaller(T, caso) {
@@ -277,11 +264,12 @@ export function renovarTaller(T, caso) {
   T.rueda.tuercas.forEach((t) => { t.visible = true; t.position.copy(t.userData.casa); t.rotation.set(0, 0, 0); t.material.emissive.set('#000'); });
   T.rueda.puntos.forEach((p) => { p.material.color.set(C.interfaz); });
   for (const o of Object.values(T.cosas)) { suelto(o.grupo, o.casa); if (!o.tipo) o.malla.material.emissive.set('#000'); o.pantalla?.pon('-- mm'); }
-  T.freno = frenoDe(T, caso.pastilla); for (const f of Object.values(T.frenos)) f.grupo.visible = f === T.freno;
+  piezaNueva(T, 'neumatico', false); T.freno = frenoDe(T, caso.pastilla); for (const f of Object.values(T.frenos)) f.grupo.visible = f === T.freno;
 }
 
 export function crearTaller(zona, caso) {
-  const g = new THREE.Group(), fijo = (id) => new THREE.Mesh(modelo[id], matFijo), sala = edificio(), columna = fijo('columna'); g.add(sala, columna);
+  const grupo = new THREE.Group(), g = new THREE.Group(); grupo.add(g); // mundo (g) se mueve dentro del grupo para llevarte al mostrador
+  const fijo = (id) => new THREE.Mesh(modelo[id], matFijo), sala = edificio(), columna = fijo('columna'); g.add(sala, columna);
   const c = coche(); c.grupo.position.z = 0.1; g.add(c.grupo); // la chapa queda justo en el lado marcado
   const buje = new THREE.Group(); buje.position.set(0, RY, -0.17); buje.rotation.y = THREE.MathUtils.degToRad(35); c.grupo.add(buje);
   const r = rueda(), f = freno(caso.pastilla); buje.add(r.grupo, f.grupo);
@@ -301,10 +289,10 @@ export function crearTaller(zona, caso) {
     car.add(o.casa); o.casa.add(o.grupo);
   }
 
-  const m = marta(); m.position.set(3.7, 0, 1.55); m.rotation.y = -Math.PI / 2 - 0.25; g.add(m);
+  const m = new Marta(matSuelo.uniforms.horm.value); m.grupo.position.set(3.7, 0, 1.55); m.grupo.rotation.y = -Math.PI / 2 - 0.25; g.add(m.grupo);
 
   tuercasEnSitio(r);
-  const T = { grupo: g, frenos: { [caso.pastilla]: f }, sala, coche: c, columna, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, aro, cosas, marta: m, ELEVADO };
+  const T = { grupo, mundo: g, frenos: { [caso.pastilla]: f }, sala, coche: c, columna, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, aro, cosas, marta: m, ELEVADO };
   ajustarTaller(T, zona); situarTaller(T, zona); return T;
 }
 

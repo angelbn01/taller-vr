@@ -110,27 +110,29 @@ export async function transcribir(blob) {
 const nulo = (t) => ({ anyOf: [t, { type: 'null' }] });
 const texto = { type: 'string' }, si = { type: 'boolean' };
 const objeto = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
-// "respuesta" va la primera a propósito: en cuanto está completa se manda a la voz sin esperar al resto.
-const ESQUEMA = objeto({
+// La decisión va la primera, para que la frase sea coherente con ella. Después "respuesta": en cuanto está completa se manda a la voz sin esperar al resto.
+const GESTOS = ['ninguno', 'asiente', 'niega', 'cruza_brazos', 'mira_reloj', 'mano_barbilla', 'abre_manos', 'senala_tablet', 'mano_pecho', 'mano_cadera', 'escribe'];
+const esquema = (decisiones, obligada) => objeto({
+  decision: obligada ? { type: 'string', enum: decisiones } : nulo({ type: 'string', enum: decisiones }),
   respuesta: texto,
   emocion: { type: 'string', enum: ['neutra', 'desconfiada', 'duda', 'sorpresa', 'convencida'] },
-  gesto: texto,
+  gesto: { type: 'string', enum: GESTOS },
   cambio_confianza: { type: 'integer' },
   motivo: texto,
   secreto_revelado: nulo(texto),
   criterios: objeto({ entiende: si, cree: si, le_importa: si, puede_pagar: si }),
   consejo: nulo(texto),
-  decision: nulo({ type: 'string', enum: ['acepta_todo', 'solo_neumaticos', 'se_lo_piensa', 'se_va'] }),
   motivo_decision: nulo(texto),
 });
+const TODAS = ['acepta_todo', 'solo_neumaticos', 'se_lo_piensa', 'se_va'];
 
 // alDecir recibe primero la frase inicial y, cuando llega, el resto. Así la voz empieza cuanto antes.
-export async function preguntarAMarta(sistema, mensajes, alDecir) {
+export async function preguntarAMarta(sistema, mensajes, alDecir, decisiones = TODAS, obligada = false) {
   const r = await llamar('/chat/completions', {
     model: IA.marta.modelo, max_tokens: IA.marta.maxTokens, stream: true, reasoning: { effort: 'none' },
     provider: { order: IA.marta.proveedores },
     messages: [{ role: 'system', content: sistema }, ...mensajes],
-    response_format: { type: 'json_schema', json_schema: { name: 'marta', strict: true, schema: ESQUEMA } },
+    response_format: { type: 'json_schema', json_schema: { name: 'marta', strict: true, schema: esquema(TODAS.filter((d) => decisiones.includes(d)), obligada) } },
   });
   const lector = r.body.pipeThrough(new TextDecoderStream()).getReader();
   let resto = '', json = '', dicho = 0, completa = false;
@@ -161,6 +163,16 @@ export async function preguntarAMarta(sistema, mensajes, alDecir) {
   return { datos, json };
 }
 
+// Valoración del jefe de taller al terminar, a partir de lo que se ha dicho de verdad.
+export async function valorar(sistema, charla) {
+  const r = await llamar('/chat/completions', {
+    model: IA.marta.modelo, max_tokens: 500, reasoning: { effort: 'none' }, provider: { order: IA.marta.proveedores },
+    messages: [{ role: 'system', content: sistema }, { role: 'user', content: charla }],
+    response_format: { type: 'json_schema', json_schema: { name: 'valoracion', strict: true, schema: objeto({ bien: texto, mejorar: texto, dijiste: texto, mejor: texto }) } },
+  });
+  return JSON.parse((await r.json()).choices[0].message.content);
+}
+
 // ---------- Texto a voz ----------
 const pedirVoz = (input, voz) => llamar('/audio/speech', { model: voz.modelo, voice: voz.voz, input, response_format: 'pcm' });
 const frecuencia = (r) => Number(/rate=(\d+)/.exec(r.headers.get('Content-Type') || '')?.[1]) || 24000;
@@ -168,9 +180,10 @@ const frecuencia = (r) => Number(/rate=(\d+)/.exec(r.headers.get('Content-Type')
 // Pide cada trozo de voz al momento y los reproduce en orden, mientras se descargan.
 // alEmpezar recibe el instante (performance.now) en que se oye el primer sonido.
 export function locutor(voz, ctx, destino, alEmpezar) {
-  let cuando = 0, cola = Promise.resolve();
+  let cuando = 0, cola = Promise.resolve(), cortado = false; const sonando = new Set();
   const poner = (buffer) => {
-    const f = ctx.createBufferSource();
+    if (cortado) return;
+    const f = ctx.createBufferSource(); sonando.add(f); f.onended = () => sonando.delete(f);
     f.buffer = buffer; f.connect(destino);
     if (!cuando) { cuando = ctx.currentTime + 0.06; alEmpezar?.(performance.now() + 60); }
     cuando = Math.max(cuando, ctx.currentTime + 0.01);
@@ -191,10 +204,12 @@ export function locutor(voz, ctx, destino, alEmpezar) {
         for (let i = 0; i < m.length; i++) c[i] = m[i] / 32768;
         poner(b);
       }
+      if (cortado) { lector.cancel().catch(() => {}); break; }
       if (done) break;
     }
   }
   return {
+    callar() { cortado = true; for (const f of sonando) try { f.stop(); } catch { /* aún no sonaba */ } },
     decir(input) {
       const peticion = pedirVoz(input, voz);
       peticion.catch(() => {}); // el error se recoge en fin()
@@ -202,7 +217,7 @@ export function locutor(voz, ctx, destino, alEmpezar) {
       cola.catch(() => {});
     },
     async fin() {
-      await cola;
+      await cola; if (cortado) return;
       if (!cuando) throw new Error('La voz ha llegado vacía');
       await new Promise((ok) => setTimeout(ok, Math.max(0, cuando - ctx.currentTime) * 1000));
     },
