@@ -1,6 +1,7 @@
 // Escena 0: marcar la zona. Tres caminos, según lo que permitan las gafas:
 //  - límite de seguridad de las gafas (se dibuja viendo la habitación) + elegir el lado del coche
-//  - marcar suelo y tres puntos a mano
+//  - viendo la habitación: dibujar el contorno en el suelo, como el guardián de las gafas
+//  - sin verla: marcar suelo y tres puntos a mano
 import * as THREE from 'three';
 import { COLORES } from './config.js';
 
@@ -12,6 +13,30 @@ const PASOS_MANO = [
   'Marca la segunda esquina del lado del coche.',
   'Marca hasta dónde puedes moverte.',
 ];
+const DIBUJAR = 'Mantén el gatillo y dibuja en el suelo el contorno de tu espacio libre. Suelta al cerrarlo.';
+
+// Pared de rejilla semitransparente, como la del guardián
+let rejilla;
+function materialPared(color) {
+  if (!rejilla) {
+    const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), x = c.getContext('2d');
+    x.fillStyle = 'rgba(255,255,255,.14)'; x.fillRect(0, 0, 64, 64); x.fillStyle = 'rgba(255,255,255,.9)'; x.fillRect(0, 0, 64, 3); x.fillRect(0, 0, 3, 64);
+    rejilla = new THREE.CanvasTexture(c); rejilla.wrapS = rejilla.wrapT = THREE.RepeatWrapping; rejilla.anisotropy = 4;
+  }
+  return new THREE.MeshBasicMaterial({ map: rejilla, color, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+}
+const paredes = { coche: materialPared(COLORES.amarillo), resto: materialPared('#7fd4ff') };
+const suelto = new THREE.MeshBasicMaterial({ color: '#7fd4ff', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide });
+function pared(puntos, y, alto, material) { // una sola malla que sigue los puntos
+  const pos = [], uv = []; let l = 0;
+  for (let i = 1; i < puntos.length; i++) {
+    const a = puntos[i - 1], b = puntos[i], m = l + a.distanceTo(b), h = y + alto;
+    pos.push(a.x, y, a.z, b.x, y, b.z, b.x, h, b.z, a.x, y, a.z, b.x, h, b.z, a.x, h, a.z);
+    uv.push(l * 4, 0, m * 4, 0, m * 4, alto * 4, l * 4, 0, m * 4, alto * 4, l * 4, alto * 4); l = m;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return new THREE.Mesh(g, material);
+}
 const f = (x) => x.toFixed(2).replace('.', ',');
 
 export function dentroDe(poli, p) {
@@ -53,7 +78,7 @@ export function mayorRectangulo(poli) {
 
 export class Zona {
   constructor(escena, decir, alConfirmar) {
-    Object.assign(this, { decir, alConfirmar, grupo: new THREE.Group(), activa: false, suelo: 0 });
+    Object.assign(this, { decir, alConfirmar, grupo: new THREE.Group(), activa: false, suelo: 0, dibujo: false, sueloHecho: false });
     this.trazo = new THREE.Group(); this.marcas = new THREE.Group();
     this.cursor = new THREE.Mesh(new THREE.RingGeometry(0.03, 0.05, 24).rotateX(-Math.PI / 2), linea);
     this.limite = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: '#8a8f96' }));
@@ -62,25 +87,32 @@ export class Zona {
   }
 
   empezar(aviso = '') {
-    this.activa = true; this.grupo.visible = true; this.poli = null; this.esquinas = null; this.suelo = 0; this.limite.visible = false;
+    this.activa = true; this.grupo.visible = true; this.poli = null; this.esquinas = null; this.suelo = 0; this.sueloHecho = false; this.limite.visible = false;
     this.aMano(aviso);
   }
   aMano(aviso = '') {
-    this.fase = 0; this.puntos = []; this.trazo.clear(); this.marcas.clear();
+    this.fase = 0; this.puntos = []; this.linea = null; this.limpiar(); this.marcas.clear();
+    if (this.dibujo) { this.poli = this.esquinas = null; this.limite.visible = false; if (this.sueloHecho) { this.fase = 'dibujar'; return this.decir((aviso ? aviso + '\n\n' : '') + DIBUJAR); } }
     this.decir((aviso ? aviso + '\n\n' : '') + PASOS_MANO[0]);
+  }
+  limpiar() { for (const m of this.trazo.children) m.geometry.dispose(); this.trazo.clear(); }
+  soltar() { // fin del contorno dibujado
+    if (this.fase !== 'dibujar' || !this.linea) return;
+    const l = this.linea; this.linea = null;
+    if (l.length < 6 || !this.conLimite(l)) this.aMano('Ese contorno es muy pequeño: hace falta al menos 1 × 1 metro libre.');
   }
   // Llega cuando las gafas comparten su límite, ya en coordenadas de la escena.
   conLimite(poli) {
     this.poli = poli;
-    this.limite.geometry.dispose(); this.limite.geometry = new THREE.BufferGeometry().setFromPoints(poli.map((p) => new V(p.x, 0.008, p.z))); this.limite.visible = true;
+    this.limite.geometry.dispose(); this.limite.geometry = new THREE.BufferGeometry().setFromPoints(poli.map((p) => new V(p.x, this.suelo + 0.008, p.z))); this.limite.visible = true;
     const e = mayorRectangulo(poli);
     if (!e || Math.min(e[0].distanceTo(e[1]), e[1].distanceTo(e[2])) < 1) return false;
     this.esquinas = e; this.elegirLado();
     return true;
   }
   elegirLado() {
-    this.fase = 'lado'; this.lado = -1; this.trazo.clear(); this.marcas.clear();
-    this.decir('Esta es la zona que has dibujado en tus gafas.\n\nApunta al suelo, al lado donde quieres el coche, y pulsa el gatillo.\n\nB: marcarla a mano');
+    this.fase = 'lado'; this.lado = -1; this.limpiar(); this.pintar(this.esquinas); this.marcas.clear();
+    this.decir('Esta es tu zona.\n\nApunta al suelo, al lado donde quieres el coche, y pulsa el gatillo.\n\nB: ' + (this.dibujo ? 'dibujarla otra vez' : 'marcarla a mano'));
   }
 
   rect(p3) {
@@ -91,13 +123,17 @@ export class Zona {
     return { a, u, n, ancho, fondo };
   }
   pintar(e, destacado = -1) {
-    this.trazo.clear();
+    this.limpiar();
+    if (e.length === 4) {
+      const g = new THREE.BufferGeometry().setFromPoints([0, 1, 2, 0, 2, 3].map((i) => e[i].clone().setY(this.suelo + 0.004)));
+      this.trazo.add(new THREE.Mesh(g, suelto));
+    }
     e.forEach((p, i) => {
       const s = e[(i + 1) % e.length], l = p.distanceTo(s);
       if (l < 0.01) return;
       const g = i === destacado ? 0.12 : 0.03, m = new THREE.Mesh(new THREE.BoxGeometry(g, 0.006, l), linea);
       m.position.copy(p).lerp(s, 0.5); m.position.y = this.suelo + 0.006; m.lookAt(s.x, this.suelo + 0.006, s.z);
-      this.trazo.add(m);
+      this.trazo.add(m, pared([p, s], this.suelo, 2, i === destacado ? paredes.coche : paredes.resto));
     });
   }
   esquinasDe(r) {
@@ -122,6 +158,9 @@ export class Zona {
       const d = e.map((a, i) => new THREE.Line3(a, e[(i + 1) % 4]).closestPointToPoint(p, true, new V()).distanceTo(p));
       const i = d.indexOf(Math.min(...d));
       if (i !== this.lado) { this.lado = i; this.pintar(e, i); }
+    } else if (this.fase === 'dibujar') {
+      const l = this.linea; if (!l || (l.length && l[l.length - 1].distanceTo(p) < 0.05)) return;
+      l.push(p); this.limpiar(); if (l.length > 1) this.trazo.add(pared(l, this.suelo, 0.6, paredes.resto));
     } else if (this.fase === 2) this.pintar([this.puntos[0], p].concat(p.clone()));
     else if (this.fase === 3) this.pintar(this.esquinasDe(this.rect(p)), 0);
   }
@@ -134,7 +173,8 @@ export class Zona {
       return this.comprobar();
     }
     if (this.fase === 'confirmar') { this.activa = false; this.grupo.visible = false; return this.alConfirmar(this.r, this.suelo); }
-    if (this.fase === 0) { this.suelo = mano.posicion.y - 0.03; this.fase = 1; return this.decir(PASOS_MANO[1]); }
+    if (this.fase === 0) { this.suelo = mano.posicion.y - 0.03; this.sueloHecho = true; if (this.dibujo) return this.aMano(); this.fase = 1; return this.decir(PASOS_MANO[1]); }
+    if (this.fase === 'dibujar') { this.linea = []; return; }
     const p = this.enSuelo(mano); if (!p) return;
     if (this.fase === 2 && p.distanceTo(this.puntos[0]) < 0.8) return this.decir('Deja al menos 80 cm entre las dos esquinas.\n\n' + PASOS_MANO[2]);
     if (this.fase === 3) {

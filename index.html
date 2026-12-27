@@ -17,7 +17,7 @@ h1{font:800 40px/1.15 Montserrat;margin:0 0 12px}h2{font:700 21px Montserrat;mar
 p,ol{margin:8px 0}ol{padding-left:24px}
 button{font:700 20px Montserrat;background:#f6c400;color:#1e1f22;border:0;border-radius:8px;padding:18px 28px;margin:6px 8px 6px 0;cursor:pointer}
 button.sec{background:#fff;font-size:17px;padding:13px 18px;border:1px solid #b4b9be}
-button:disabled{opacity:.5}label{display:block;margin:10px 0;cursor:pointer}input{width:22px;height:22px;vertical-align:-5px;margin-right:8px}
+[hidden]{display:none}button:disabled{opacity:.5}label{display:block;margin:10px 0;cursor:pointer}input{width:22px;height:22px;vertical-align:-5px;margin-right:8px}
 #estado:not(:empty){background:#1e1f22;color:#fff;border-radius:8px;padding:12px 16px}
 a{color:#1e1f22}
 #ayuda{position:fixed;inset:auto 0 0 0;z-index:9999;background:#1e1f22;color:#fff;padding:8px 14px;font-size:14px;text-align:center}
@@ -29,14 +29,14 @@ a{color:#1e1f22}
 <main>
 <h1>La clienta que no se fía</h1>
 <p>Eres el mecánico. Revisa el coche de Marta con tus manos y prepara lo que le vas a proponer.</p>
-<button id="entrar" disabled>Entrar en el taller</button>
+<button id="entrar" disabled>Entrar en el taller</button><button id="sinver" class="sec" hidden>Entrar sin ver la habitación</button>
 <p id="estado" role="status"></p>
 <label><input type="checkbox" id="zurdo"> Soy zurdo: la tablet en la mano derecha</label>
 <label><input type="checkbox" id="examen"> Modo examen: sin ayudas</label>
-<h2>Antes de entrar: dibuja tu zona viendo la habitación</h2>
-<ol><li>En los ajustes rápidos de las gafas, abre <b>Límite</b> y elige el que te permite moverte por la habitación.</li>
-<li>Verás tu habitación en blanco y negro. Dibuja en el suelo el espacio libre: mejor si es de 2 × 2 metros o más.</li>
-<li>Vuelve aquí y entra. El taller se monta dentro de esa zona.</li></ol>
+<h2>Marca tu zona viendo la habitación</h2>
+<ol><li>Al entrar verás tu habitación en blanco y negro. Apoya el mando en el suelo y pulsa el gatillo.</li>
+<li>Mantén el gatillo y dibuja en el suelo el contorno de tu espacio libre: mejor si es de 2 × 2 metros o más.</li>
+<li>Elige el lado del coche. El taller se monta dentro de esa zona.</li></ol>
 <h2>Controles</h2>
 <p><b>Botón lateral</b>, mantenido: coger. <b>Gatillo</b>: usar la pistola y pulsar en la tablet. <b>Gatillo de la otra mano</b>: hacer la foto. Con la palanca de esa mano inclinas la tablet.</p>
 <h2>Otras opciones</h2>

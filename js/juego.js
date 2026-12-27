@@ -189,7 +189,7 @@ function gatillo() {
   apretado = true;
   if (!sujeto && tablet.grupo.visible && tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); }
 }
-function soltarGatillo() { apretado = false; tuerca = { o: null, t: 0 }; tablet.soltar(); }
+function soltarGatillo() { if (zona.activa) zona.soltar(); apretado = false; tuerca = { o: null, t: 0 }; tablet.soltar(); }
 tablet.alPulsar = (id) => {
   if (id === 'empezar') { progreso(); ir('medir'); } else if (id === 'repetir') { callar(); nuevaPartida(); } else if (id === 'listo') {
     if (!tablet.e.dentro.length) return error('presupuesto_vacio');
@@ -308,9 +308,10 @@ async function pedirLimite() {
   espacioLimite = null; if (modo !== 'immersive-vr') return;
   try { const e = await sesion.requestReferenceSpace('bounded-floor'); if (e.boundsGeometry?.length > 2) espacioLimite = e; } catch { /* modo estacionario: se marca a mano */ }
 }
+const AVISO_CIEGO = 'Para ver tu habitación, da dos toques en el lateral de las gafas. Deja el mando en la esquina, vuelve a dar dos toques y pulsa el gatillo.';
 function marcarZona(aviso) {
   cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
-  soltarObjeto(); zona.empezar(aviso); pedirLimite();
+  soltarObjeto(); zona.dibujo = modo === 'immersive-ar'; zona.empezar(aviso ?? (zona.dibujo ? '' : AVISO_CIEGO)); pedirLimite();
 }
 export const medida = { suma: 0, n: 0, peores: 0 };
 export async function entrar(m, alSalir) {
@@ -342,6 +343,7 @@ renderer.setAnimationLoop((t, marco) => {
     if (cabeza && !cartelPuesto && cabeza.lengthSq() > 0.01) { const d = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0).normalize(); cartel.position.copy(cabeza).addScaledVector(d, 1.8); cartel.lookAt(cabeza); cartel.visible = cartelPuesto = true; }
     if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); zona.conLimite(espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0))); espacioLimite = null; } }
     zona.cada(buena());
+    rayo.visible = zona.cursor.visible; if (rayo.visible) rayo.geometry.setFromPoints([buena().posicion, zona.cursor.position]);
   } else if (T && fase) {
     if (fase === 'nacer') { nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir('orden'); } }
     T.marta.userData.cada(t / 1000); if (cabeza) rejilla.userData.cada(T.grupo.worldToLocal(cabeza.clone()));
