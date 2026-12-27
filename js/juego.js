@@ -47,8 +47,8 @@ for (const i of [0, 1]) {
     Object.assign(m, { rayo: r, agarre: a, gamepad: data.gamepad }); m.grupo.visible = true; manos[lado] = m; porIndice[i] = m;
   });
   r.addEventListener('disconnected', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) { soltarGatillo(); devolver(); } m.grupo.visible = false; porIndice[i] = null; });
-  r.addEventListener('selectstart', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra() && fase?.startsWith('foto')) pideFoto = true; });
-  r.addEventListener('selectend', () => { if (porIndice[i] === buena()) soltarGatillo(); });
+  r.addEventListener('selectstart', () => { mantiene(true); const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra() && fase?.startsWith('foto')) pideFoto = true; });
+  r.addEventListener('selectend', () => { mantiene(false); if (porIndice[i] === buena()) soltarGatillo(); });
   r.addEventListener('squeezestart', () => { if (porIndice[i] && porIndice[i] === buena()) gatillo(); }); // el botón lateral hace lo mismo, por si aprietan ese
   r.addEventListener('squeezeend', () => { if (porIndice[i] === buena()) soltarGatillo(); });
 }
@@ -379,7 +379,7 @@ function vigilarOrigen(cabeza, giro, t) {
 function mudar(de, a, g) { // lo que estaba en «de» ahora está en «a», girado g
   const dy = a.y - de.y;
   const punto2 = (p) => { const y = p.y; p.sub(de).applyAxisAngle(EJEY, g).add(a); p.y = y + dy; return p; }, dir = (d) => d.applyAxisAngle(EJEY, g);
-  sueloY += dy; if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
+  sueloY += dy; if (limites) limites.forEach(punto2); if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
   if (zonaR && !zona.activa) { punto2(zonaR.a); dir(zonaR.u); dir(zonaR.n); }
   if (zona.activa) { zona.mover(punto2, dir, dy); cartelPuesto = false; }
 }
@@ -396,13 +396,33 @@ function rescatar(cabeza, giro, dt) { // si aun así el taller queda lejos, vuel
 const zona = new Zona(escena, rotular, montar); zona.grupo.visible = false;
 let sesion = null, modo = '', espacioLimite = null, reloj = 0, cuadro = 0;
 async function pedirLimite() {
-  espacioLimite = null;
+  espacioLimite = null; limites = null;
   try { const e = await sesion.requestReferenceSpace('bounded-floor'); if (e.boundsGeometry?.length > 2) espacioLimite = e; } catch { /* modo estacionario: se marca a mano */ }
 }
 function marcarZona(aviso) {
   cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; guiarFoto(false); rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
   devolver(); zona.viendo = modo === 'immersive-ar'; zona.empezar(aviso); pedirLimite();
 }
+// ---------- Si las gafas tapan la imagen ----------
+let comienzo = 0, tapada = 0, comoTapada = '', vuelta = null, motivoFin = '', pulsado = 0, limites = null, ultimaCabeza = null;
+const aSegmento = (p, a, b) => { const x = b.x - a.x, z = b.z - a.z, k = THREE.MathUtils.clamp(((p.x - a.x) * x + (p.z - a.z) * z) / (x * x + z * z || 1), 0, 1); return Math.hypot(p.x - a.x - k * x, p.z - a.z - k * z); };
+function dondeEstaba() { // para saber si fue por pisar el límite
+  const c = ultimaCabeza, t = [];
+  if (c && T && zonaR && !zona.activa) { const p = T.grupo.worldToLocal(c.clone()); t.push(`en ${p.x.toFixed(1)}/${p.z.toFixed(1)} de ${zonaR.ancho.toFixed(1)}x${zonaR.fondo.toFixed(1)}`); }
+  t.push(c && limites ? `límite a ${Math.min(...limites.map((q, i) => aSegmento(c, q, limites[(i + 1) % limites.length]))).toFixed(1)} m` : 'límite desconocido'); return t.join(', ');
+}
+function terminar(motivo) { const s = sesion; if (!s) return; motivoFin = motivo; cortes.push(motivo); apuntar(); s.end().catch(() => {}); }
+export const porqueFin = () => motivoFin;
+function vigilarVuelta() { // tras un corte la imagen tiene que volver; si no, se sale solo a la página para continuar
+  if (!sesion || !vuelta || tapada) return;
+  const s = (performance.now() - vuelta.t) / 1000;
+  if (!vuelta.anotada && s > 3) { vuelta.anotada = true; cortes.push(`al volver: ${vuelta.n} imágenes, ${vuelta.poses} con posición`); apuntar(); }
+  if (pulsado && performance.now() - pulsado > 3000) return terminar('salida con el gatillo tras un corte');
+  if (s > 7 && !vuelta.poses) return terminar('la imagen no volvió');
+  if (s > 120) vuelta = null;
+}
+setInterval(vigilarVuelta, 500);
+const mantiene = (si) => { if (si) { vigilarVuelta(); pulsado = performance.now(); } else { vigilarVuelta(); pulsado = 0; } };
 export const medida = { suma: 0, n: 0, peores: 0 };
 cargarRecursos().catch(() => {}); // se adelanta para entrar sin espera
 export async function entrar(m, alSalir, seguir = false) {
@@ -410,8 +430,20 @@ export async function entrar(m, alSalir, seguir = false) {
   prepararSonido(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
   const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor'] });
   sesion = s; modo = m; reloj = 0; fallos = []; cortes = []; miradas = []; recentrar = 0;
-  let tapada = 0; s.addEventListener('visibilitychange', () => { const t = performance.now(); if (s.visibilityState === 'visible') { if (tapada) { const d = (t - tapada) / 1000; cortes.pop(); cortes.push(`imagen cortada ${d.toFixed(0)} s (${fase || 'zona'})`); if (T && fase && !zona.activa && fase !== 'nacer' && d > 0.5) avisar('La imagen se ha cortado: quizá has pisado el límite de tus gafas. Sigue donde estabas.'); } tapada = 0; reloj = 0; } else if (!tapada) { tapada = t; cortes.push(`imagen tapada y no volvió (${s.visibilityState}, ${fase || 'zona'})`); } apuntar(); }); Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { if (tapada && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); devolver(); anims = []; if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  comienzo = performance.now(); tapada = 0; vuelta = null; motivoFin = ''; pulsado = 0;
+  s.addEventListener('visibilitychange', () => {
+    const t = performance.now(), min = ((t - comienzo) / 60000).toFixed(1);
+    if (s.visibilityState === 'visible') {
+      if (!tapada) return;
+      const d = (t - tapada) / 1000; tapada = 0; reloj = 0; cortes.pop(); cortes.push(`${comoTapada} ${d.toFixed(0)} s`);
+      vuelta = { t, n: 0, poses: 0, anotada: false }; if (d > 0.5 && T && fase && !zona.activa && fase !== 'nacer') avisar('La imagen se ha cortado: quizá has pisado el límite de tus gafas. Sigue donde estabas.');
+    } else if (!tapada) { tapada = t; vuelta = null; comoTapada = `imagen tapada (${s.visibilityState}, ${fase || 'zona'}, min ${min}, ${dondeEstaba()})`; cortes.push(comoTapada + ' y no volvió'); }
+    apuntar();
+  });
+  Object.assign(medida, { suma: 0, n: 0, peores: 0 });
+  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); devolver(); anims = []; if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  // Vía de imagen clásica, la misma que se prueba en el simulador. La nueva (projection layer) es la sospechosa de que la vista quede vacía tras un corte; sin confirmar.
+  try { delete XRWebGLBinding.prototype.createProjectionLayer; } catch { /* no existe */ }
   await renderer.xr.setSession(s);
   if (!window.gafas) renderer.domElement.width = renderer.domElement.height = 16; // en las gafas este lienzo no se ve: era un segundo juego de pantallas en memoria
   try { if (s.supportedFrameRates?.includes(72)) await s.updateTargetFrameRate(72); } catch { /* frecuencia por defecto */ }
@@ -433,7 +465,7 @@ function botones() {
 export const CLAVE_CAJA = 'rodi.caja'; let fallos = [], cortes = [], ultimoApunte = 0, sinPintar = 0;
 function apuntar() {
   ultimoApunte = performance.now(); const m = renderer.info.memory;
-  try { localStorage.setItem(CLAVE_CAJA, JSON.stringify({ hora: new Date().toLocaleTimeString('es-ES'), sitio: zona.activa ? `zona ${zona.fase}` : fase, modo, fps: medida.suma ? Math.round((1000 * medida.n) / medida.suma) : 0, geo: m.geometries, tex: m.textures, mem: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), fallos: fallos.slice(-3), cortes: cortes.slice(-6), cerrada: !sesion })); } catch { /* sin sitio */ }
+  try { localStorage.setItem(CLAVE_CAJA, JSON.stringify({ hora: new Date().toLocaleTimeString('es-ES'), sitio: zona.activa ? `zona ${zona.fase}` : fase, modo, fps: medida.suma ? Math.round((1000 * medida.n) / medida.suma) : 0, geo: m.geometries, tex: m.textures, mem: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), fallos: fallos.slice(-3), cortes: cortes.slice(-8), cerrada: !sesion })); } catch { /* sin sitio */ }
 }
 function anotarFallo(e) { const t = `${e?.message || e} ${(e?.stack || '').split('\n')[1] || ''}`.slice(0, 200); if (fallos.at(-1) !== t) { fallos.push(t); console.error(e); apuntar(); } }
 addEventListener('error', (e) => { if (sesion) anotarFallo(e.error || e.message); });
@@ -453,12 +485,13 @@ function fotograma(t, marco) {
   const dt = reloj ? Math.min(0.1, (t - reloj) / 1000) : 0.014; if (reloj) { medida.suma += t - reloj; medida.n++; if (t - reloj > 20) medida.peores++; } reloj = t; cuadro++;
   const ref = renderer.xr.getReferenceSpace(), pose = marco.getViewerPose(ref), cabeza = pose ? new V().copy(pose.transform.position) : null;
   if (pose && cabeza.lengthSq() > 0.01) { const q = pose.transform.orientation; const giro = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)); vigilarOrigen(cabeza, giro, t); if (T && fase && !zona.activa) rescatar(cabeza, giro, dt); }
+  if (cabeza) ultimaCabeza = cabeza; if (vuelta) { vuelta.n++; if (pose) vuelta.poses++; }
   moverManos(); botones(); animar(dt);
 
   if (zona.activa) {
     if (cartelPuesto && cabeza && zona.fase === 'colocar') { const a = cartel.position.clone().sub(cabeza).setY(0), b = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0); if (b.lengthSq() > 0.1 && (a.angleTo(b) > 0.5 || a.length() < 1 || a.length() > 2.6)) cartelPuesto = false; } // el cartel sigue la mirada
     if (cabeza && !cartelPuesto && cabeza.lengthSq() > 0.01) { const d = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0).normalize(); cartel.position.copy(cabeza).addScaledVector(d, 1.8); cartel.lookAt(cabeza); cartel.visible = cartelPuesto = true; }
-    if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); const l = espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0)); if (zona.viendo) zona.poli = l; else zona.conLimite(l); espacioLimite = null; } }
+    if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); const l = espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0)); limites = l.map((q) => q.clone()); if (zona.viendo) zona.poli = l; else zona.conLimite(l); espacioLimite = null; } }
     zona.cada(buena(), cabeza && cabeza.lengthSq() > 0.01 ? { p: cabeza, d: new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)) } : null);
     rayo.visible = zona.cursor.visible; if (rayo.visible) rayo.geometry.setFromPoints([buena().posicion, zona.cursor.position]);
   } else if (T && fase) {
