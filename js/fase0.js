@@ -32,14 +32,20 @@ $('copiar').onclick = async () => { await navigator.clipboard.writeText($('infor
 $('borrar').onclick = () => { lineas = []; localStorage.removeItem(GUARDADO); pintarInforme(); };
 
 // ---------- Navegador ----------
-const admite = async (m) => { try { return !!(await navigator.xr?.isSessionSupported(m)); } catch { return false; } };
+let motivo = '';
+const admite = async (m) => { try { return !!(await navigator.xr?.isSessionSupported(m)); } catch (e) { motivo += ` ${m}: ${e.name}`; return false; } };
+const ua = navigator.userAgent, version = ua.match(/OculusBrowser\/([\d.]+)/)?.[1];
+const aparato = `${ua.match(/Quest[^;)]*/)?.[0] || 'No parece unas Quest'} · ${version ? `Meta Quest Browser ${version}` : 'otro navegador'}`;
 const [arOk, vrOk] = await Promise.all([admite('immersive-ar'), admite('immersive-vr')]);
 const TIPO_AUDIO = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => window.MediaRecorder?.isTypeSupported(t));
 $('navegador').innerHTML = [
   ['Conexión segura', isSecureContext], ['Ver la habitación (immersive-ar)', arOk],
   ['Realidad virtual (immersive-vr)', vrOk], ['Grabación de audio', !!TIPO_AUDIO],
-].map(([n, ok]) => `<p>${n}: <span class="${ok ? 'ok' : 'mal'}">${ok ? 'sí' : 'no'}</span></p>`).join('');
-$('ar').disabled = !arOk; $('vr').disabled = !vrOk;
+].map(([n, ok]) => `<p>${n}: <span class="${ok ? 'ok' : 'mal'}">${ok ? 'sí' : 'no'}</span></p>`).join('') + `<p>${aparato}</p>`;
+// Aunque el navegador diga que no, se deja intentar: el error real dice más que un "no".
+$('ar').disabled = !navigator.xr; $('vr').disabled = !vrOk;
+if (!arOk) $('ar').textContent = 'Intentar ver mi habitación';
+anotar(`${aparato} · habitación ${arOk ? 'sí' : 'no'} · VR ${vrOk ? 'sí' : 'no'}${motivo}`);
 
 // ---------- Clave ----------
 async function pintarClave() {
@@ -270,6 +276,36 @@ function reiniciarZona(aviso = '') {
   taller.position.set(0, 0, 0); taller.rotation.set(0, 0, 0); taller.scale.set(1, 1, 1);
   decirEnPanel((aviso ? aviso + '\n\n' : '') + PASOS[0]);
 }
+// Plan B: el límite de seguridad de las gafas, dibujado en el suelo virtual para no marcar fuera.
+let espacioLimite = null, bordes = [];
+const limite = new THREE.LineLoop(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: COLORES.blanco })); limite.visible = false; escena.add(limite);
+async function pedirLimite() {
+  espacioLimite = null; limite.visible = false; bordes = [];
+  if (modo !== 'immersive-vr') return;
+  try {
+    const e = await sesion.requestReferenceSpace('bounded-floor');
+    if (!e.boundsGeometry?.length) throw new Error();
+    espacioLimite = e;
+  } catch { anotar('Las gafas no comparten su límite de seguridad (¿modo estacionario?)'); }
+}
+function pintarLimite(marco) {
+  const pose = marco.getPose(espacioLimite, renderer.xr.getReferenceSpace());
+  if (!pose) return;
+  const m = new THREE.Matrix4().fromArray(pose.transform.matrix);
+  bordes = espacioLimite.boundsGeometry.map((p) => new THREE.Vector3(p.x, 0.01, p.z).applyMatrix4(m));
+  limite.geometry.dispose(); limite.geometry = new THREE.BufferGeometry().setFromPoints(bordes); limite.visible = true;
+  espacioLimite = null;
+  const x = bordes.map((p) => p.x), z = bordes.map((p) => p.z), f = (a) => (Math.max(...a) - Math.min(...a)).toFixed(1).replace('.', ',');
+  anotar(`Límite de seguridad de las gafas: ${f(x)} × ${f(z)} m`);
+}
+function dentroDelLimite(p) {
+  let dentro = true;
+  if (bordes.length > 2) {
+    dentro = false;
+    bordes.forEach((a, i) => { const b = bordes[(i + 1) % bordes.length]; if ((a.z > p.z) !== (b.z > p.z) && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) dentro = !dentro; });
+  }
+  return dentro;
+}
 // Punto del suelo: bajo el mando si está casi apoyado; si no, donde apunta el rayo.
 function puntoEnSuelo() {
   const m = mandos.right; if (!m) return null;
@@ -315,7 +351,10 @@ function alGatillo() {
       const corto = Math.min(r.ancho, r.fondo);
       const tipo = corto < 1.5 ? 'modo estático' : corto <= 2 ? 'distribución compacta' : 'distribución normal';
       anotar(`Zona: ${f(r.ancho)} × ${f(r.fondo)} m (${tipo}), suelo a ${ySuelo.toFixed(3)} m`);
-      return decirEnPanel(`Zona de ${f(r.ancho)} × ${f(r.fondo)} m: ${tipo}.\n\nGatillo: confirmar\nB: repetir`);
+      const esquinas = [r.a, r.a.clone().addScaledVector(r.u, r.ancho)];
+      esquinas.push(...esquinas.map((e) => e.clone().addScaledVector(r.n, r.fondo)));
+      const aviso = esquinas.every(dentroDelLimite) ? '' : 'CUIDADO: la zona se sale del límite blanco de seguridad.\n\n';
+      return decirEnPanel(aviso + `Zona de ${f(r.ancho)} × ${f(r.fondo)} m: ${tipo}.\n\nGatillo: confirmar\nB: repetir`);
     }
     puntos.push(p);
     const bola = new THREE.Mesh(new THREE.SphereGeometry(0.03), matLinea); bola.position.copy(p); marcas.add(bola);
@@ -331,7 +370,7 @@ function alGatillo() {
     panel.position.copy(lado).addScaledVector(n, -0.75).setY(ySuelo + 2.0);
     panel.lookAt(centro.x, ySuelo + 1.6, centro.z);
     anotar('Suelo opaco colocado sin cambiar de sesión');
-    decirEnPanel('Marta es el cubo. Mantén A para hablar con ella y suelta al terminar.\n\nB: mostrar o tapar tu habitación');
+    decirEnPanel('Marta es el cubo. Mantén A para hablar con ella y suelta al terminar.' + (modo === 'immersive-ar' ? '\n\nB: mostrar o tapar tu habitación' : ''));
   }
 }
 function alB() {
@@ -362,7 +401,7 @@ for (const i of [0, 1]) {
 async function entrar(m) {
   prepararAudio();
   try {
-    const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'] });
+    const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor'] });
     sesion = s; modo = m; fotogramas = []; anterior = 0; ySuelo = 0;
     s.addEventListener('end', () => {
       sesion = null; dejarDeGrabar();
@@ -375,8 +414,9 @@ async function entrar(m) {
     await renderer.xr.setSession(s);
     try { if (s.supportedFrameRates?.includes(72)) await s.updateTargetFrameRate(72); } catch { /* se queda la frecuencia por defecto */ }
     anotar(`Sesión ${m} iniciada: mezcla ${s.environmentBlendMode}, ${s.frameRate || '?'} Hz`);
-    renderer.xr.getReferenceSpace().addEventListener('reset', () => { anotar('Gafas recentradas'); reiniciarZona('Las gafas se han recentrado. Marca la zona de nuevo.'); });
+    renderer.xr.getReferenceSpace().addEventListener('reset', () => { anotar('Gafas recentradas'); reiniciarZona('Las gafas se han recentrado. Marca la zona de nuevo.'); pedirLimite(); });
     reiniciarZona();
+    pedirLimite();
   } catch (e) { sesion?.end().catch(() => {}); anotar(`ERROR al entrar en ${m}: ${e.name} ${e.message}`); }
 }
 $('ar').onclick = () => entrar('immersive-ar');
@@ -389,6 +429,7 @@ renderer.setAnimationLoop((t, marco) => {
   if (anterior && fotogramas.length < 100000) fotogramas.push(t - anterior);
   anterior = t;
 
+  if (espacioLimite) pintarLimite(marco);
   const cab = renderer.xr.getCamera();
   if (!panelPuesto && marco.getViewerPose(renderer.xr.getReferenceSpace())) {
     cab.getWorldPosition(v); cab.getWorldDirection(dir); dir.setY(0).normalize();
