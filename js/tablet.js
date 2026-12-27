@@ -24,9 +24,18 @@ export class Tablet {
     this.visor = new THREE.Mesh(new THREE.PlaneGeometry((vw / W) * ANCHO, (vh / H) * ALTO), new THREE.MeshBasicMaterial({ map: this.vista.texture }));
     this.visor.position.set(((vx + vw / 2) / W - 0.5) * ANCHO, (0.5 - (vy + vh / 2) / H) * ALTO, 0.0015);
     this.visor.visible = false;
-    this.camara = new THREE.PerspectiveCamera(48, vw / vh, 0.03, 12); this.camara.position.set(0, ALTO / 2 - 0.02, -0.014); // mira hacia -z: el lado contrario a la pantalla
+    this.camara = new THREE.PerspectiveCamera(60, vw / vh, 0.03, 12); this.camara.position.set(0, ALTO / 2 - 0.02, -0.014); // mira hacia -z: el lado contrario a la pantalla
     const lente = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.004, 12).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#000' })); lente.position.copy(this.camara.position);
     this.grupo.add(marco, this.pantalla, this.visor, this.camara, lente);
+    // Guía de la foto sobre el visor: marco del centro y punto que señala lo que hay que enfocar
+    const hw = (vw / W) * ANCHO / 2, hh = (vh / H) * ALTO / 2; this.medio = [hw, hh];
+    this.marca = new THREE.MeshBasicMaterial({ color: C.interfaz, depthTest: false, transparent: true });
+    this.guia = new THREE.Group(); this.guia.position.copy(this.visor.position).z += 0.001; this.guia.visible = false;
+    const lado = (w, h, x, y) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), this.marca); m.position.set(x, y, 0); m.renderOrder = 5; this.guia.add(m); };
+    const [cx, cy, g] = [hw * FOTO.centrado, hh * FOTO.centrado, 0.0022]; lado(cx * 2, g, 0, cy); lado(cx * 2, g, 0, -cy); lado(g, cy * 2, cx, 0); lado(g, cy * 2, -cx, 0);
+    this.diana = new THREE.Mesh(new THREE.RingGeometry(0.007, 0.011, 24), this.marca); this.diana.renderOrder = 6; this.guia.add(this.diana);
+    this.flecha = new THREE.Mesh(new THREE.CircleGeometry(0.013, 3), this.marca); this.flecha.renderOrder = 6; this.guia.add(this.flecha);
+    this.grupo.add(this.guia);
     this.e = { paso: 0, modo: 'orden' }; this.botones = []; this.sobre = null; this.arrastre = null; this.sucia = true;
   }
 
@@ -146,7 +155,14 @@ export class Tablet {
   encuadre(objetivo, normal, obstaculos) { // revisa la foto y devuelve el motivo si no vale
     const cam = this.camara; cam.updateWorldMatrix(true, false); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
     const ojo = cam.getWorldPosition(new V()), hacia = ojo.clone().sub(objetivo), d = hacia.length(); hacia.normalize();
-    const p = objetivo.clone().project(cam);
+    const p = objetivo.clone().project(cam), v = objetivo.clone().applyMatrix4(cam.matrixWorldInverse), detras = v.z > 0;
+    // Hacia dónde queda la pieza respecto al centro del visor
+    const dx = detras ? v.x : p.x, dy = detras ? v.y : p.y;
+    this.hacia = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'derecha' : 'izquierda') : dy > 0 ? 'arriba' : 'abajo';
+    const dentro = !detras && Math.abs(p.x) < 0.92 && Math.abs(p.y) < 0.92, [mw, mh] = this.medio;
+    this.diana.visible = dentro; this.flecha.visible = !dentro;
+    if (dentro) this.diana.position.set(p.x * mw, p.y * mh, 0);
+    else { const a = Math.atan2(dy, dx), k = 0.85 / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))); this.flecha.position.set(Math.cos(a) * k * mw, Math.sin(a) * k * mh, 0); this.flecha.rotation.z = a; }
     if (p.z > 1 || Math.abs(p.x) > 1.3 || Math.abs(p.y) > 1.3) return 'centra';
     if (d > FOTO.lejos) return 'acerca';
     if (d < FOTO.cerca) return 'aleja';
@@ -155,11 +171,16 @@ export class Tablet {
     const r = new THREE.Raycaster(objetivo.clone().addScaledVector(hacia, 0.012), hacia, 0, d - 0.03);
     return r.intersectObjects(obstaculos, true).some((i) => i.object.visible) ? 'tapado' : null;
   }
+  silueta() { // tablet transparente que marca desde dónde se hace la foto
+    const g = new THREE.Group(), geo = new THREE.BoxGeometry(ANCHO + 0.022, ALTO + 0.022, 0.012);
+    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: C.interfaz, transparent: true, opacity: 0.16, depthWrite: false })), new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: C.interfaz })));
+    return g;
+  }
   verCamara(renderer, escena) { this._render(renderer, escena, this.vista); }
   disparar(renderer, escena, id) { this.fotos[id] ??= new THREE.WebGLRenderTarget(512, 330); this._render(renderer, escena, this.fotos[id]); }
   congelar(id) { this.visor.material.map = id ? this.fotos[id].texture : this.vista.texture; }
   _render(renderer, escena, destino) {
-    const xr = renderer.xr.enabled, antes = renderer.getRenderTarget(); renderer.xr.enabled = false; this.grupo.visible = false;
-    renderer.setRenderTarget(destino); renderer.clear(); renderer.render(escena, this.camara); renderer.setRenderTarget(antes); renderer.xr.enabled = xr; this.grupo.visible = true;
+    const xr = renderer.xr.enabled, antes = renderer.getRenderTarget(); renderer.xr.enabled = false; this.grupo.visible = false; const sil = this.fuera?.visible; if (this.fuera) this.fuera.visible = false;
+    renderer.setRenderTarget(destino); renderer.clear(); renderer.render(escena, this.camara); renderer.setRenderTarget(antes); renderer.xr.enabled = xr; this.grupo.visible = true; if (this.fuera) this.fuera.visible = sil;
   }
 }

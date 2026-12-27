@@ -1,7 +1,8 @@
 // Escena 0: marcar la zona. Tres caminos, según lo que permitan las gafas:
 //  - límite de seguridad de las gafas (se dibuja viendo la habitación) + elegir el lado del coche
 //  - viendo la habitación: dibujar el contorno en el suelo, como el guardián de las gafas
-//  - sin verla: marcar suelo y tres puntos a mano
+//  - sin verla: la zona se coloca delante del jugador, que solo la confirma
+//  - marcar suelo y tres puntos a mano (con B)
 import * as THREE from 'three';
 import { COLORES } from './config.js';
 
@@ -88,8 +89,22 @@ export class Zona {
 
   empezar(aviso = '') {
     this.activa = true; this.grupo.visible = true; this.poli = null; this.esquinas = null; this.suelo = 0; this.sueloHecho = false; this.limite.visible = false;
-    this.aMano(aviso);
+    if (this.dibujo) this.aMano(aviso); else this.colocar(aviso);
   }
+  // Sin ver la habitación: el cuadrado sigue a la cabeza y el gatillo lo fija.
+  colocar(aviso = '') {
+    this.fase = 'colocar'; this.puntos = []; this.linea = null; this.r = null; this.limpiar(); this.marcas.clear(); this.aviso = aviso;
+    this.lado = Number(localStorage.getItem('rodi.lado')) || 1.8; this.rotularLado();
+  }
+  rotularLado() {
+    this.decir((this.aviso ? this.aviso + '\n\n' : '') + `Ponte en el centro de tu espacio libre y mira hacia donde quieres el coche.\n\nGatillo: colocar aquí el taller\nPalanca: tamaño (${f(this.lado)} m)\nB: marcar a mano`);
+  }
+  tamano(d) {
+    if (this.fase !== 'colocar') return;
+    this.fino = Math.min(3, Math.max(1.2, (this.fino ?? this.lado) + d)); const n = Math.round(this.fino * 10) / 10;
+    if (n !== this.lado) { this.lado = n; localStorage.setItem('rodi.lado', n); this.r = null; this.rotularLado(); }
+  }
+
   aMano(aviso = '') {
     this.fase = 0; this.puntos = []; this.linea = null; this.limpiar(); this.marcas.clear();
     if (this.dibujo) { this.poli = this.esquinas = null; this.limite.visible = false; if (this.sueloHecho) { this.fase = 'dibujar'; return this.decir((aviso ? aviso + '\n\n' : '') + DIBUJAR); } }
@@ -148,7 +163,16 @@ export class Zona {
     return t > 8 ? null : p.clone().addScaledVector(d, t).setY(this.suelo);
   }
 
-  cada(mano) {
+  cada(mano, cabeza) {
+    if (this.fase === 'colocar') {
+      this.cursor.visible = false; if (!cabeza) return;
+      const n = cabeza.d.clone().setY(0); if (n.lengthSq() < 0.05) return; // mirando recto al suelo: se queda como estaba
+      n.normalize().negate();
+      if (this.r && this.r.n.angleTo(n) < 0.02 && this.centro.distanceTo(cabeza.p) < 0.02) return;
+      const L = this.lado, u = new V(n.z, 0, -n.x); this.centro = cabeza.p.clone();
+      this.r = { a: cabeza.p.clone().setY(0).addScaledVector(n, -L / 2).addScaledVector(u, -L / 2), u, n, ancho: L, fondo: L, tipo: L < 1.5 ? 'estático' : L <= 2 ? 'compacta' : 'normal' };
+      return this.pintar(this.esquinasDe(this.r), 0);
+    }
     const p = mano && this.fase !== 0 && this.fase !== 'confirmar' ? this.enSuelo(mano) : null;
     this.cursor.visible = !!p;
     if (!p) return;
@@ -166,6 +190,7 @@ export class Zona {
   }
 
   gatillo(mano) {
+    if (this.fase === 'colocar') { if (!this.r) return; this.activa = false; this.grupo.visible = false; return this.alConfirmar(this.r, this.suelo); }
     if (this.fase === 'lado') {
       if (this.lado < 0) return;
       const e = this.esquinas, i = this.lado, a = e[i].clone(), b = e[(i + 1) % 4], c = e[(i + 2) % 4];

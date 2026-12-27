@@ -31,7 +31,7 @@ export const TRABAJOS = [
   { id: 'escobillas', nombre: 'Escobillas', precio: 25, necesario: false },
 ];
 
-export const FOTO = { cerca: 0.15, lejos: 0.7, centrado: 0.35, angulo: 40 };
+export const FOTO = { cerca: 0.15, lejos: 0.7, centrado: 0.6, angulo: 60 };
 export const AYUDA_SEGUNDOS = 15;
 
 // Voz del jefe de taller. Cada clave es un audio en voz/. Si cambias un texto, vuelve a ejecutar generar_voces.mjs.
@@ -69,11 +69,11 @@ export const VOZ = {
 export const INSTRUCCIONES = {
   orden: 'Lee la orden. Apunta al botón y aprieta el gatillo.',
   medir: 'Coge el medidor del carro con el botón lateral y apoya la punta en cada punto durante medio segundo.',
-  foto_neumatico: 'Levanta la tablet, enfoca la zona interior gastada y dispara con el gatillo de la mano de la tablet.',
+  foto_neumatico: 'Lleva la tablet a la silueta amarilla. Cuando el marco se ponga verde, pulsa un gatillo.',
   tornillos: 'Coge la pistola, acércala a cada tornillo y aprieta el gatillo.',
   rueda: 'Suelta la pistola. Coge la rueda con el botón lateral, llévala al soporte y suéltala.',
   pastilla: 'Coge la galga y apoya la punta en el material oscuro, junto al disco.',
-  foto_pastilla: 'Enfoca el borde de la pastilla con la tablet y dispara con el gatillo de esa mano.',
+  foto_pastilla: 'Lleva la tablet a la silueta amarilla. Cuando el marco se ponga verde, pulsa un gatillo.',
   urgencia: 'Coge una etiqueta del carro y suéltala sobre la rueda. Después, otra sobre la pastilla.',
   presupuesto: 'Apunta a un trabajo, mantén el gatillo y arrástralo al presupuesto.',
 };

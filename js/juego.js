@@ -24,7 +24,7 @@ previo.visible = false; escena.add(previo);
 
 // ---------- Cartel (solo para marcar la zona) ----------
 const lienzo = Object.assign(document.createElement('canvas'), { width: 1024, height: 640 }), texCartel = new THREE.CanvasTexture(lienzo); texCartel.colorSpace = THREE.SRGBColorSpace;
-const cartel = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.81), new THREE.MeshBasicMaterial({ map: texCartel })); cartel.visible = false; escena.add(cartel);
+const cartel = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.81), new THREE.MeshBasicMaterial({ map: texCartel, transparent: true, depthTest: false })); cartel.renderOrder = 10; cartel.visible = false; escena.add(cartel);
 let cartelPuesto = false;
 function rotular(t) {
   const d = lienzo.getContext('2d'); d.fillStyle = C.negro; d.fillRect(0, 0, 1024, 640); d.fillStyle = C.amarillo; d.fillRect(0, 0, 1024, 14); d.fillStyle = C.blanco; d.font = '600 44px Inter';
@@ -83,6 +83,18 @@ let ocio = 0, pistaVista = false, pista = null, contacto = { id: null, t: 0, hec
 const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, fin: 8 };
 const fantasma = guante(true); fantasma.material = new THREE.MeshBasicMaterial({ color: C.interfaz, transparent: true, opacity: 0.45, depthWrite: false }); fantasma.visible = false; escena.add(fantasma);
 
+const silueta = tablet.silueta(), aroFoto = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: C.interfaz }));
+silueta.visible = aroFoto.visible = false; tablet.fuera = silueta; // no sale en el visor
+ escena.add(silueta, aroFoto);
+const inclFoto = 0; let inclActual = inclinacion;
+// Silueta a 40 cm de la pieza y aro alrededor de lo que hay que fotografiar
+function guiarFoto(ver, bien) {
+  silueta.visible = ver && !opciones.examen; aroFoto.visible = ver && !opciones.examen; tablet.guia.visible = ver; if (!ver) return;
+  const o = objetivoFoto(); tablet.marca.color.set(bien ? C.verde : C.interfaz); silueta.children[1].material.color.set(bien ? C.verde : C.interfaz); silueta.children[0].visible = !bien;
+  aroFoto.position.copy(o.p).addScaledVector(o.n, 0.012); aroFoto.lookAt(aroFoto.position.clone().add(o.n)); aroFoto.scale.setScalar(fase === 'foto_pastilla' ? 0.6 : 1);
+  silueta.position.copy(o.p).addScaledVector(o.n, 0.4); silueta.lookAt(silueta.position.clone().add(o.n)); silueta.updateMatrixWorld();
+  silueta.position.sub(tablet.camara.position.clone().applyQuaternion(silueta.quaternion));
+}
 function elegirCaso() {
   const u = localStorage.getItem('rodi.ultimoCaso'); let i = 0;
   if (u !== null) do i = Math.floor(Math.random() * CASOS.length); while (i === Number(u) && CASOS.length > 1);
@@ -186,6 +198,7 @@ function pegar(s) {
 function gatillo() {
   const m = buena();
   if (zona.activa) { zona.gatillo(m); sonido.clic(); vibrar(m, 0.4, 40); return; }
+  if (fase?.startsWith('foto')) return hacerFoto();
   apretado = true;
   if (!sujeto && tablet.grupo.visible && tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); }
 }
@@ -207,12 +220,13 @@ function objetivoFoto() {
   }
   return { p: wp(T.freno.punto), n: new V(1, 0, 0).applyQuaternion(T.freno.pinza.getWorldQuaternion(new THREE.Quaternion())), obs: [T.coche.chasis, T.carro, T.soporte, T.rueda.grupo, buena()?.grupo].filter(Boolean) };
 }
+const textoFoto = (m) => (m === 'centra' ? `Lo gastado queda hacia ${{ derecha: 'la derecha', izquierda: 'la izquierda' }[tablet.hacia] || tablet.hacia}: gira la tablet hacia ${{ derecha: 'la derecha', izquierda: 'la izquierda' }[tablet.hacia] || tablet.hacia}` : TEXTO_FOTO[m]);
 const mirarFoto = () => { const o = objetivoFoto(); return tablet.encuadre(o.p, o.n, o.obs); };
 function hacerFoto() {
   if (!fase?.startsWith('foto') || congelado > 0 || zona.activa) return;
   const k = fase === 'foto_neumatico' ? 'neumatico' : 'pastilla', mal = mirarFoto(); partida.fotos[k]++; sonido.foto(); vibrar(otra(), 0.6, 60);
-  tablet.disparar(renderer, escena, k); tablet.congelar(k); congelado = 1.6;
-  if (mal) { ultimoError = 0; error(`foto_${mal}`); return; }
+  guiarFoto(false); tablet.disparar(renderer, escena, k); tablet.congelar(k); congelado = 1.6;
+  if (mal) { ultimoError = 0; error(`foto_${mal}`, mal === 'centra' ? textoFoto(mal) : undefined); return; }
   acierto(otra()); hablar('foto_bien'); avisar('Perfecta', 'bien'); fotoBuena = true;
 }
 let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
@@ -308,17 +322,16 @@ async function pedirLimite() {
   espacioLimite = null; if (modo !== 'immersive-vr') return;
   try { const e = await sesion.requestReferenceSpace('bounded-floor'); if (e.boundsGeometry?.length > 2) espacioLimite = e; } catch { /* modo estacionario: se marca a mano */ }
 }
-const AVISO_CIEGO = 'Para ver tu habitación, da dos toques en el lateral de las gafas. Deja el mando en la esquina, vuelve a dar dos toques y pulsa el gatillo.';
 function marcarZona(aviso) {
-  cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
-  soltarObjeto(); zona.dibujo = modo === 'immersive-ar'; zona.empezar(aviso ?? (zona.dibujo ? '' : AVISO_CIEGO)); pedirLimite();
+  cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; guiarFoto(false); rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
+  soltarObjeto(); zona.dibujo = modo === 'immersive-ar'; zona.empezar(aviso); pedirLimite();
 }
 export const medida = { suma: 0, n: 0, peores: 0 };
 export async function entrar(m, alSalir) {
   prepararSonido(); await Promise.all(['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f)));
   const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor'] });
   sesion = s; modo = m; reloj = 0; Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { sesion = null; callar(); soltarObjeto(); if (T) { liberar(T.grupo); T = null; } fase = null; tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  s.addEventListener('end', () => { sesion = null; callar(); soltarObjeto(); if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
   await renderer.xr.setSession(s);
   try { if (s.supportedFrameRates?.includes(72)) await s.updateTargetFrameRate(72); } catch { /* frecuencia por defecto */ }
   renderer.xr.getReferenceSpace().addEventListener('reset', () => { if (!opciones.ordenador) marcarZona('Las gafas se han recentrado. Marca la zona otra vez: no pierdes lo hecho.'); });
@@ -330,7 +343,8 @@ function botones() {
   if (B && !buena().antes.B && zona.activa) { zona.repetir(); sonido.clic(); }
   if (buena()) buena().antes.B = B;
   const y = otra()?.gamepad.axes?.[3] || 0; // palanca de la mano de la tablet: inclinarla
-  if (Math.abs(y) > 0.4) { inclinacion = THREE.MathUtils.clamp(inclinacion + y * 0.012, -1.5, 0.1); localStorage.setItem('rodi.inclinacion', inclinacion.toFixed(2)); }
+  if (zona.activa) { const p = buena()?.gamepad.axes?.[3] || y; if (Math.abs(p) > 0.4) zona.tamano(-p * 0.006); return; }
+  if (Math.abs(y) > 0.4 && !fase?.startsWith('foto')) { inclinacion = THREE.MathUtils.clamp(inclinacion + y * 0.012, -1.5, 0.1); localStorage.setItem('rodi.inclinacion', inclinacion.toFixed(2)); }
 }
 
 renderer.setAnimationLoop((t, marco) => {
@@ -340,15 +354,17 @@ renderer.setAnimationLoop((t, marco) => {
   moverManos(); botones(); animar(dt);
 
   if (zona.activa) {
+    if (cartelPuesto && cabeza && zona.fase === 'colocar') { const a = cartel.position.clone().sub(cabeza).setY(0), b = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0); if (b.lengthSq() > 0.1 && (a.angleTo(b) > 0.5 || a.length() < 1 || a.length() > 2.6)) cartelPuesto = false; } // el cartel sigue la mirada
     if (cabeza && !cartelPuesto && cabeza.lengthSq() > 0.01) { const d = new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)).setY(0).normalize(); cartel.position.copy(cabeza).addScaledVector(d, 1.8); cartel.lookAt(cabeza); cartel.visible = cartelPuesto = true; }
     if (espacioLimite) { const p = marco.getPose(espacioLimite, ref); if (p) { const m = new THREE.Matrix4().fromArray(p.transform.matrix); zona.conLimite(espacioLimite.boundsGeometry.map((q) => new V(q.x, 0, q.z).applyMatrix4(m).setY(0))); espacioLimite = null; } }
-    zona.cada(buena());
+    zona.cada(buena(), cabeza && cabeza.lengthSq() > 0.01 ? { p: cabeza, d: new V(0, 0, -1).applyQuaternion(new THREE.Quaternion().copy(pose.transform.orientation)) } : null);
     rayo.visible = zona.cursor.visible; if (rayo.visible) rayo.geometry.setFromPoints([buena().posicion, zona.cursor.position]);
   } else if (T && fase) {
     if (fase === 'nacer') { nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir('orden'); } }
     T.marta.userData.cada(t / 1000); if (cabeza) rejilla.userData.cada(T.grupo.worldToLocal(cabeza.clone()));
     const o = otra();
-    if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclinacion)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); }
+    inclActual += ((fase.startsWith('foto') ? inclFoto : inclinacion) - inclActual) * Math.min(1, dt * 6); // en las fotos la tablet se pone vertical
+    if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclActual)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); }
     if (fase !== 'nacer') {
       const b = buena(); let toca = null;
       if (b && !sujeto && tablet.grupo.visible) toca = tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)); else { tablet.punto = null; if (tablet.sobre) { tablet.sobre = null; tablet.sucia = true; } }
@@ -357,8 +373,8 @@ renderer.setAnimationLoop((t, marco) => {
       const pulso = 0.25 + 0.25 * Math.sin(t / 220); for (const m of brillos) m.material.emissive.set(C.interfaz).multiplyScalar(sujeto?.malla === m ? 0 : pulso);
       if (fase.startsWith('foto')) {
         if (congelado > 0) { congelado -= dt; if (congelado <= 0) { tablet.congelar(null); if (fotoBuena) { fotoBuena = false; ir(fase === 'foto_neumatico' ? 'tornillos' : 'urgencia', true); avisar(null); } } }
-        else if (cuadro % 4 === 0) { tablet.verCamara(renderer, escena); if (cuadro % 8 === 0) { const m = mirarFoto(); if (m !== ultimoMotivo && performance.now() - ultimoError > 2500 && ocio > leer) { ultimoMotivo = m; avisar(m ? TEXTO_FOTO[m] : 'Perfecta: dispara', m ? 'info' : 'bien'); } } }
-      } else ultimoMotivo = undefined;
+        else if (cuadro % 4 === 0) { tablet.verCamara(renderer, escena); if (cuadro % 8 === 0) { const m = mirarFoto(); guiarFoto(true, !m); const clave = m === 'centra' ? m + tablet.hacia : m; if (clave !== ultimoMotivo && performance.now() - ultimoError > 2500 && ocio > leer) { ultimoMotivo = clave; avisar(m ? textoFoto(m) : 'Perfecta: pulsa el gatillo', m ? 'info' : 'bien'); } } }
+      } else { ultimoMotivo = undefined; if (tablet.guia.visible) guiarFoto(false); }
       if (tablet.sucia && (!tablet.arrastre || cuadro % 3 === 0)) tablet.dibujar();
     }
   }
@@ -367,4 +383,4 @@ renderer.setAnimationLoop((t, marco) => {
 escena.add(rayo); rayo.frustumCulled = false;
 
 // Acceso para las pruebas automáticas
-window.juego = { get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, THREE, ocio: (s) => { ocio = s; }, fantasma };
+window.juego = { saltar: (f) => ir(f), silueta,  get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, THREE, ocio: (s) => { ocio = s; }, fantasma };

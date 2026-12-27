@@ -12,19 +12,19 @@ const ua = navigator.userAgent, navegador = ua.match(/OculusBrowser\/([\d.]+)/)?
 const porque = () => (navegador ? `Navegador de las gafas ${navegador}. Actualiza el sistema y el navegador en Ajustes, reinicia y vuelve a probar.` : /Windows|Macintosh/.test(ua) ? 'Estás abriendo la web desde el ordenador. Quita el cable o Link y ábrela en el navegador de las propias gafas.' : 'No estás en el navegador de Meta. Ábrela en «Navegador», el que viene con las gafas.');
 async function mirarGafas() {
   const [ar, vr] = await Promise.all([admite('immersive-ar'), admite('immersive-vr')]); veHabitacion = ar;
-  modo = ar || vr ? 'immersive-ar' : null; // se intenta siempre ver la habitación, aunque el navegador diga que no
-  if (vr && !ar) decir(`Tus gafas dicen que esta web no puede enseñar la habitación. ${porque()}`);
+  modo = ar ? 'immersive-ar' : vr ? 'immersive-vr' : null;
+  if (vr && !ar) { $('sinver').hidden = false; $('version').textContent = `Tus gafas no dejan que esta web muestre la habitación. ${porque()}`; }
   $('entrar').disabled = !modo;
   if (!modo) decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
 }
-$('sinver').onclick = () => empezar('immersive-vr');
+$('sinver').onclick = () => empezar(veHabitacion ? 'immersive-vr' : 'immersive-ar');
 async function empezar(m) {
   decir('Entrando…');
   try {
     await entrar(m, () => { document.getElementById('ayuda')?.remove(); decir(medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.'); });
     decir('');
   } catch (e) {
-    if (m === 'immersive-ar') { $('sinver').hidden = false; return decir(`No se ha podido mostrar tu habitación (${e.name}). ${veHabitacion ? e.message : porque()}`); }
+    if (m === 'immersive-ar') { $('sinver').hidden = false; if (veHabitacion) $('sinver').textContent = 'Entrar sin ver la habitación'; return decir(`No se ha podido mostrar tu habitación (${e.name}). ${veHabitacion ? e.message : porque()}`); }
     decir(`No se ha podido entrar (${e.name}). ${e.message}`);
   }
 }

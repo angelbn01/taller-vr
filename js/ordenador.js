@@ -33,6 +33,6 @@ export function manejarConRaton(g, THREE, zurdo) {
     pon(buena(), ojo.clone().addScaledVector(dir, largo), new THREE.Quaternion().setFromUnitVectors(new V(0, 0, -1), dir));
     tablet += ((teclas.has('KeyQ') ? 1 : 0) - tablet) * Math.min(1, d * 8);
     const s = zurdo() ? 1 : -1;
-    pon(otra(), ojo.clone().add(new V(s * (0.36 - 0.18 * tablet), -0.25 + 0.17 * tablet, -0.42).applyQuaternion(q)), q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), 0.35 + 0.5 * tablet)));
+    pon(otra(), ojo.clone().add(new V(s * (0.36 - 0.18 * tablet), -0.25 + 0.17 * tablet, -0.42).applyQuaternion(q)), q.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), window.juego?.fase?.startsWith('foto') ? 0 : 0.35 + 0.5 * tablet)));
   }, 14);
 }
