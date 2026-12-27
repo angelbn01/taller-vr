@@ -2,6 +2,7 @@
 // y arriba, z hacia el jugador. El origen es el centro del lado marcado; la zona ocupa z de 0 a "fondo".
 import * as THREE from 'three';
 import { COLORES } from './config.js';
+const SELLO = new URL(import.meta.url).search; // versión publicada: evita mezclar archivos viejos y nuevos
 
 const V = THREE.Vector3, C = COLORES;
 const caja = (x, y, z) => new THREE.BoxGeometry(x, y, z);
@@ -82,14 +83,14 @@ export const cargarRecursos = () => (carga ??= traer().catch((e) => { carga = nu
 async function traer() {
   if (!logo) { const i = new Image(); i.src = 'img/logo.png'; await i.decode(); logo = i; }
   if (modelo) return;
-  const nuevo = {}, imagen = async (u) => { const i = new Image(); i.src = u; await i.decode(); return i; };
+  const nuevo = {}, imagen = async (u) => { const i = new Image(); i.src = u + SELLO; await i.decode(); return i; };
   const [, , foto, brillo] = await Promise.all([leer('modelos/marta.bin', nuevo), leer('modelos/coche.bin', nuevo), imagen('modelos/coche.jpg'), imagen('modelos/coche_brillo.jpg'), leer('modelos/guante.bin', nuevo)]);
   const tex = (i) => Object.assign(new THREE.Texture(i), { anisotropy: 4, needsUpdate: true }), map = tex(foto); map.colorSpace = THREE.SRGBColorSpace;
   matCoche = new THREE.MeshPhongMaterial({ map, specularMap: tex(brillo), envMap: reflejos(), combine: THREE.MixOperation, reflectivity: 0.42, specular: '#8a8f94', shininess: 45 }); matCoche.userData.comun = true;
   modelo = nuevo;
 }
 async function leer(url, destino) { // formato común de generar_marta.py y generar_coche.py
-  const b = await (await fetch(url)).arrayBuffer(), n = new DataView(b).getUint32(0, true), indice = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
+  const b = await (await fetch(url + SELLO)).arrayBuffer(), n = new DataView(b).getUint32(0, true), indice = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
   for (const [id, { v, t, d, uv }] of Object.entries(indice)) {
     let o = 4 + n + d; const g = new THREE.BufferGeometry(); g.userData.comun = true;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 12)), 3));

@@ -22,14 +22,14 @@ button.sec{background:#fff;font-size:17px;padding:13px 18px;border:1px solid #b4
 a{color:#1e1f22}
 #ayuda{position:fixed;inset:auto 0 0 0;z-index:9999;background:#1e1f22;color:#fff;padding:8px 14px;font-size:14px;text-align:center}
 </style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=9bd6fece","./js/config.js":"./js/config.js?v=9bd6fece","./js/contenido.js":"./js/contenido.js?v=9bd6fece","./js/fase0.js":"./js/fase0.js?v=9bd6fece","./js/ia.js":"./js/ia.js?v=9bd6fece","./js/inicio.js":"./js/inicio.js?v=9bd6fece","./js/juego.js":"./js/juego.js?v=9bd6fece","./js/ordenador.js":"./js/ordenador.js?v=9bd6fece","./js/sonido.js":"./js/sonido.js?v=9bd6fece","./js/tablet.js":"./js/tablet.js?v=9bd6fece","./js/taller.js":"./js/taller.js?v=9bd6fece","./js/zona.js":"./js/zona.js?v=9bd6fece"}}</script>
 </head>
 <body>
 <header><canvas id="logo" role="img" aria-label="Rodi Motor Services"></canvas></header>
 <main>
 <h1>La clienta que no se fía</h1>
 <p>Eres el mecánico. Revisa el coche de Marta con tus manos y prepara lo que le vas a proponer.</p>
-<button id="seguir" hidden>Continuar donde lo dejé</button><button id="entrar" disabled>Entrar en el taller</button>
+<button id="seguir" hidden>Continuar donde lo dejé</button><button id="entrar">Cargando…</button>
 <p id="estado" role="status"></p><p id="caja" hidden></p>
 <label><input type="checkbox" id="zurdo"> Soy zurdo: la tablet en la mano derecha</label>
 <label><input type="checkbox" id="examen"> Modo examen: sin ayudas</label>
@@ -44,5 +44,10 @@ a{color:#1e1f22}
 <button id="ordenador" class="sec">Probar en el ordenador</button><button id="csv" class="sec">Descargar resultados</button>
 <p><a href="fase0.html">Pruebas técnicas y conexión con OpenRouter</a></p>
 </main>
-<script type="module" src="js/inicio.js"></script>
+<script>
+// Si la web no termina de cargar, el botón sirve para volver a cargarla en vez de quedarse muerto.
+{ const b = document.getElementById('entrar'), otra = () => { if (!window.webLista) { b.textContent = 'Volver a cargar'; document.getElementById('estado').textContent = 'La web no se ha cargado bien. Pulsa el botón para cargarla otra vez.'; } };
+b.onclick = () => location.replace(location.pathname + '?r=' + Date.now()); addEventListener('error', otra, true); setTimeout(otra, 15000); }
+</script>
+<script type="module" src="js/inicio.js?v=9bd6fece"></script>
 </body></html>
