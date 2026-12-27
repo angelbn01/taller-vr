@@ -1,6 +1,6 @@
 // Pantalla inicial: opciones y entrada en la sesión.
 import * as THREE from 'three';
-import { entrar, opciones, medida, porqueFin, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
+import { entrar, opciones, medida, porqueFin, zonaGuardada, olvidarZona, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
 import { cargarRecursos, logoApilado } from './taller.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
@@ -13,25 +13,41 @@ const ua = navigator.userAgent, navegador = ua.match(/OculusBrowser\/([\d.]+)/)?
 const porque = () => (navegador ? `Navegador de las gafas ${navegador}. Actualiza el sistema y el navegador en Ajustes, reinicia y vuelve a probar.` : /Windows|Macintosh/.test(ua) ? 'Estás abriendo la web desde el ordenador. Quita el cable o Link y ábrela en el navegador de las propias gafas.' : 'No estás en el navegador de Meta. Ábrela en «Navegador», el que viene con las gafas.');
 async function mirarGafas() {
   const [ar, vr] = await Promise.all([admite('immersive-ar'), admite('immersive-vr')]); veHabitacion = ar;
-  modo = ar ? 'immersive-ar' : vr ? 'immersive-vr' : null;
+  modo = vr ? 'immersive-vr' : ar ? 'immersive-ar' : null; opciones.habitacion = ar && vr;
   if (vr && !ar) { $('sinver').hidden = false; $('version').textContent = `Tus gafas no dejan que esta web muestre la habitación. ${porque()}`; }
   $('entrar').disabled = !modo; ofrecer();
   if (!modo) decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
 }
-$('sinver').onclick = () => empezar(veHabitacion ? 'immersive-vr' : 'immersive-ar');
+$('sinver').onclick = () => { if (veHabitacion) olvidarZona(); empezar(veHabitacion ? 'immersive-vr' : 'immersive-ar', !!guardada()); };
+$('zona').onclick = () => empezar('immersive-ar');
 async function empezar(m, seguir = false) {
   decir('Entrando…');
   try {
-    await entrar(m, () => { document.getElementById('ayuda')?.remove(); decir(porqueFin() ? `La imagen se cortó y te he sacado. ${guardada() ? 'Pulsa «Continuar donde lo dejé»: no has perdido nada.' : 'Vuelve a entrar.'}` : medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.'); ofrecer(); }, seguir);
+    await entrar(m, () => { document.getElementById('ayuda')?.remove(); fin(m); }, seguir);
     decir('');
   } catch (e) {
+    if (e.name === 'InvalidStateError') return location.reload(); // el navegador aún tiene otra sesión abierta
     if (m === 'immersive-ar') { $('sinver').hidden = false; if (veHabitacion) $('sinver').textContent = 'Entrar sin ver la habitación'; return decir(`No se ha podido mostrar tu habitación (${e.name}). ${veHabitacion ? e.message : porque()}`); }
     decir(`No se ha podido entrar (${e.name}). ${e.message}`);
   }
 }
+function fin(m) { // al volver a la página
+  document.getElementById('ayuda')?.remove(); const p = porqueFin(), sigue = guardada() ? 'Pulsa «Continuar donde lo dejé»: no has perdido nada.' : 'Vuelve a entrar.'; ofrecer();
+  if (m === 'immersive-ar') { if (zonaGuardada()) return decir('Zona marcada. Quédate donde estás y pulsa el botón amarillo.'); $('sinver').hidden = false; $('sinver').textContent = 'Entrar sin marcar la zona'; return decir('No se ha terminado de marcar la zona. Inténtalo otra vez, o entra sin marcarla.'); }
+  if (p === 'cambiar zona') return decir('Marca la zona nueva.');
+  if (p === 'fuera de la zona') return decir('Estabas fuera de la zona que marcaste. Márcala otra vez.');
+  if (p) return decir(`La imagen se cortó y te he sacado. ${sigue}`);
+  decir(medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.');
+}
 $('entrar').onclick = () => empezar(modo);
 $('seguir').onclick = () => empezar(modo, true);
-function ofrecer() { const g = guardada(); $('seguir').hidden = !g || !modo; $('entrar').textContent = g && modo ? 'Empezar de nuevo' : 'Entrar en el taller'; $('entrar').className = g && modo ? 'sec' : ''; }
+function ofrecer() { // primero la zona; después, entrar o continuar
+  const g = guardada(), falta = opciones.habitacion && !zonaGuardada();
+  $('zona').hidden = !opciones.habitacion; $('zona').textContent = falta ? '1. Marcar mi zona' : 'Cambiar mi zona'; $('zona').className = falta ? '' : 'sec';
+  $('seguir').hidden = falta || !g || !modo; $('entrar').hidden = falta;
+  $('entrar').textContent = g && modo ? 'Empezar de nuevo' : opciones.habitacion ? '2. Entrar en el taller' : 'Entrar en el taller'; $('entrar').className = g && modo ? 'sec' : '';
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) ofrecer(); });
 $('ordenador').onclick = async () => {
   const nuevo = !window.gafas, g = await simularGafas(); opciones.ordenador = true;
   if (nuevo) manejarConRaton(g, THREE, () => opciones.zurdo);

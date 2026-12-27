@@ -77,11 +77,13 @@ function edificio(zona) {
 
 // Marta: modelo suave hecho con generar_marta.py. Se carga una vez y se comparte entre partidas.
 let modelo = null, logo = null;
-export async function cargarRecursos() {
+let carga = null;
+export const cargarRecursos = () => (carga ??= traer().catch((e) => { carga = null; throw e; }));
+async function traer() {
   if (!logo) { const i = new Image(); i.src = 'img/logo.png'; await i.decode(); logo = i; }
   if (modelo) return;
   const nuevo = {}, imagen = async (u) => { const i = new Image(); i.src = u; await i.decode(); return i; };
-  const [, , foto, brillo] = await Promise.all([leer('modelos/marta.bin', nuevo), leer('modelos/coche.bin', nuevo), imagen('modelos/coche.jpg'), imagen('modelos/coche_brillo.jpg')]);
+  const [, , foto, brillo] = await Promise.all([leer('modelos/marta.bin', nuevo), leer('modelos/coche.bin', nuevo), imagen('modelos/coche.jpg'), imagen('modelos/coche_brillo.jpg'), leer('modelos/guante.bin', nuevo)]);
   const tex = (i) => Object.assign(new THREE.Texture(i), { anisotropy: 4, needsUpdate: true }), map = tex(foto); map.colorSpace = THREE.SRGBColorSpace;
   matCoche = new THREE.MeshPhongMaterial({ map, specularMap: tex(brillo), envMap: reflejos(), combine: THREE.MixOperation, reflectivity: 0.42, specular: '#8a8f94', shininess: 45 }); matCoche.userData.comun = true;
   modelo = nuevo;
@@ -262,12 +264,11 @@ function soporte() {
   return m.malla();
 }
 
-export function guante(derecha) {
-  const m = new Mezcla(), s = derecha ? 1 : -1;
-  m.add(caja(0.075, 0.03, 0.09), C.negro, 0, -0.01, 0.045).add(caja(0.07, 0.034, 0.03), C.amarillo, 0, -0.01, 0.1).add(cilZ(0.034, 0.05, 12), '#2f3236', 0, -0.01, 0.135);
-  for (let i = 0; i < 4; i++) m.add(new THREE.CapsuleGeometry(0.0095, 0.035, 2, 8), C.negro, (-0.029 + i * 0.0193) * s, -0.02, -0.008, 1.1).add(new THREE.CapsuleGeometry(0.009, 0.022, 2, 8), C.negro, (-0.029 + i * 0.0193) * s, -0.045, 0.008, -0.5);
-  m.add(new THREE.CapsuleGeometry(0.011, 0.04, 2, 8), C.negro, -0.045 * s, -0.012, 0.02, 1.2, 0, 0.4 * s);
-  return m.malla();
+export function guante(derecha, material) { // dos posturas: mano abierta y agarrando
+  const g = new THREE.Group(); g.scale.x = derecha ? 1 : -1; let cerrada = false, mano, puno;
+  g.userData.cerrar = (si) => { cerrada = si; if (mano) { mano.visible = !si; puno.visible = si; } };
+  cargarRecursos().then(() => { const mat = material || lambert('#ffffff', { vertexColors: true }); mano = new THREE.Mesh(modelo.mano, mat); puno = new THREE.Mesh(modelo.puno, mat); g.add(mano, puno); g.userData.cerrar(cerrada); }).catch(() => {});
+  return g;
 }
 
 // ---------- Montaje ----------
