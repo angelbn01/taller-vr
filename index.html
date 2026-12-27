@@ -11,7 +11,7 @@
 @font-face{font-family:Inter;font-weight:400;src:url(fuentes/inter-latin-400-normal.woff2)}
 @font-face{font-family:Inter;font-weight:600;src:url(fuentes/inter-latin-600-normal.woff2)}
 body{margin:0;min-height:100vh;background:#eef0f2;color:#1e1f22;font:19px/1.5 Inter,sans-serif}
-header{background:#fdd303;padding:20px 28px;font:800 22px Montserrat}
+header{background:#fcd128;padding:22px 28px}#logo{height:96px;display:block}
 main{max-width:760px;margin:auto;padding:36px 28px}
 h1{font:800 40px/1.15 Montserrat;margin:0 0 12px}h2{font:700 21px Montserrat;margin:34px 0 8px}
 p,ol{margin:8px 0}ol{padding-left:24px}
@@ -25,18 +25,18 @@ a{color:#1e1f22}
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 </head>
 <body>
-<header>RODI MOTOR SERVICES</header>
+<header><canvas id="logo" role="img" aria-label="Rodi Motor Services"></canvas></header>
 <main>
 <h1>La clienta que no se fía</h1>
 <p>Eres el mecánico. Revisa el coche de Marta con tus manos y prepara lo que le vas a proponer.</p>
 <button id="entrar" disabled>Entrar en el taller</button><button id="sinver" class="sec" hidden>Intentar ver mi habitación</button>
-<p id="estado" role="status"></p><p id="version"></p>
+<p id="estado" role="status"></p><p id="version"></p><p id="caja" hidden></p>
 <label><input type="checkbox" id="zurdo"> Soy zurdo: la tablet en la mano derecha</label>
 <label><input type="checkbox" id="examen"> Modo examen: sin ayudas</label>
-<h2>Coloca el taller en tu habitación</h2>
-<ol><li>Antes de entrar, da dos toques en el lateral de las gafas para ver tu habitación y ponte <b>en el centro de tu espacio libre</b>. Otros dos toques para volver.</li>
-<li>Entra. Verás un cuadrado de rejilla a tu alrededor: mira hacia donde quieres el coche y pulsa el gatillo. Con la palanca cambias el tamaño.</li>
-<li>Si tus gafas permiten ver la habitación desde la web, podrás dibujar la zona en el suelo.</li></ol>
+<h2>Marca tu zona</h2>
+<ol><li>Al entrar verás tu habitación en blanco y negro. Apoya el mando en el suelo y pulsa el gatillo.</li>
+<li>Marca con el gatillo <b>tres puntos</b>: las dos esquinas del lado del coche y hasta dónde puedes moverte. Mejor si son 2 × 2 metros o más.</li>
+<li>Pulsa otra vez para confirmar. El taller aparece dentro de esa zona.</li></ol>
 <h2>Controles</h2>
 <p><b>Botón lateral</b>, mantenido: coger. <b>Gatillo</b>: usar la pistola y pulsar en la tablet. En las fotos, <b>cualquiera de los dos gatillos</b> dispara. Con la palanca de esa mano inclinas la tablet.</p>
 <h2>Otras opciones</h2>

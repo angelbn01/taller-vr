@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COLORES as C } from './config.js';
 import { CASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla } from './contenido.js';
 import { Zona } from './zona.js';
-import { crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
+import { cargarRecursos, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
 import { Tablet } from './tablet.js';
 import { prepararSonido, hablar, callar, sonido } from './sonido.js';
 
@@ -62,7 +62,9 @@ function moverManos() {
     m.grupo.position.copy(m.posicion); m.grupo.updateMatrixWorld(true);
   }
 }
-const vibrar = (m, f = 0.5, ms = 60) => { try { m?.gamepad.hapticActuators?.[0]?.pulse(f, ms)?.catch?.(() => {}); } catch { /* sin vibración */ } };
+let ultimaVibra = 0;
+const vibrar = (m, f = 0.5, ms = 60) => { const t = performance.now(); if (t - ultimaVibra < 90) return; ultimaVibra = t; try { // sin inundar al mando de órdenes
+    m?.gamepad.hapticActuators?.[0]?.pulse(f, ms)?.catch?.(() => {}); } catch { /* sin vibración */ } };
 
 // ---------- Movimientos cortos ----------
 let anims = [];
@@ -71,13 +73,13 @@ function llevar(o, padre, pos, quat, d = 0.3, fin) {
   anims.push({ o, p0: o.position.clone(), q0: o.quaternion.clone(), p1: pos, q1: quat, t: 0, d, fin });
 }
 function animar(dt) {
-  for (const a of [...anims]) { a.t = Math.min(1, a.t + dt / a.d); const k = a.t * a.t * (3 - 2 * a.t); a.o.position.lerpVectors(a.p0, a.p1, k); a.o.quaternion.slerpQuaternions(a.q0, a.q1, k); if (a.t === 1) { anims.splice(anims.indexOf(a), 1); a.fin?.(); } }
+  for (const a of [...anims]) { a.t = Math.min(1, a.t + dt / a.d); const k = a.t * a.t * (3 - 2 * a.t); a.o.position.lerpVectors(a.p0, a.p1, k); a.o.quaternion.slerpQuaternions(a.q0, a.q1, k); if (a.t === 1) { anims = anims.filter((x) => x !== a); a.fin?.(); } }
 }
 const CERO = new V(), QUIETO = new THREE.Quaternion();
 
 // ---------- Partida ----------
 const tablet = new Tablet(); tablet.grupo.visible = false; escena.add(tablet.grupo);
-let inclinacion = Number(localStorage.getItem('rodi.inclinacion') ?? -0.85);
+let inclCambiada = false, inclinacion = Number(localStorage.getItem('rodi.inclinacion') ?? -0.85);
 let T = null, rejilla, zonaR, sueloY = 0, caso, partida, fase = null, sujeto = null, apretado = false, nacer = -1, congelado = 0;
 let ocio = 0, pistaVista = false, pista = null, contacto = { id: null, t: 0, hecho: false }, tuerca = { o: null, t: 0 }, ultimoError = 0, brillos = [];
 const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, fin: 8 };
@@ -100,7 +102,7 @@ function elegirCaso() {
   if (u !== null) do i = Math.floor(Math.random() * CASOS.length); while (i === Number(u) && CASOS.length > 1);
   localStorage.setItem('rodi.ultimoCaso', i); return i;
 }
-function liberar(g) { g.traverse((o) => { o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
+function liberar(g) { g.traverse((o) => { if (!o.geometry?.userData.comun) o.geometry?.dispose(); if (o.material) { o.material.map?.dispose(); o.material.dispose(); } }); g.removeFromParent(); }
 
 function montar(r, suelo) {
   zonaR = r; sueloY = suelo; cartel.visible = false;
@@ -142,7 +144,7 @@ function error(voz, texto = VOZ[voz]) {
   ultimoError = performance.now(); sonido.mal(); vibrar(buena(), 0.3, 160); hablar(voz); avisar(texto, 'mal'); return true;
 }
 function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anterior
-  fase = f; leer = 0; progreso(); contacto = { id: null, t: 0 };
+  fase = f; leer = 0; progreso(); apuntar(); contacto = { id: null, t: 0 };
   const voz = { tornillos: 'quitar', rueda: 'coge_rueda' }[f] || f; if (VOZ[voz]) hablar(voz, tras);
   const p = { paso: PASO[f], modo: f }; if (!tras) p.aviso = null;
   if (f.startsWith('foto')) Object.assign(p, { modo: 'foto', titulo: f === 'foto_neumatico' ? 'Foto del neumático' : 'Foto de la pastilla', instr: INSTRUCCIONES[f] });
@@ -202,7 +204,7 @@ function gatillo() {
   apretado = true;
   if (!sujeto && tablet.grupo.visible && tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); }
 }
-function soltarGatillo() { if (zona.activa) zona.soltar(); apretado = false; tuerca = { o: null, t: 0 }; tablet.soltar(); }
+function soltarGatillo() { apretado = false; tuerca = { o: null, t: 0 }; tablet.soltar(); }
 tablet.alPulsar = (id) => {
   if (id === 'empezar') { progreso(); ir('medir'); } else if (id === 'repetir') { callar(); nuevaPartida(); } else if (id === 'listo') {
     if (!tablet.e.dentro.length) return error('presupuesto_vacio');
@@ -324,14 +326,15 @@ async function pedirLimite() {
 }
 function marcarZona(aviso) {
   cartelPuesto = false; cartel.visible = false; previo.visible = modo === 'immersive-vr'; tablet.grupo.visible = false; guiarFoto(false); rayo.visible = punto.visible = false; fantasma.visible = false; if (T) T.grupo.visible = false;
-  soltarObjeto(); zona.dibujo = modo === 'immersive-ar'; zona.empezar(aviso); pedirLimite();
+  soltarObjeto(); zona.viendo = modo === 'immersive-ar'; zona.empezar(aviso); pedirLimite();
 }
 export const medida = { suma: 0, n: 0, peores: 0 };
+cargarRecursos().catch(() => {}); // se adelanta para entrar sin espera
 export async function entrar(m, alSalir) {
-  prepararSonido(); await Promise.all(['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f)));
+  prepararSonido(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
   const s = await navigator.xr.requestSession(m, { requiredFeatures: ['local-floor'], optionalFeatures: ['bounded-floor'] });
-  sesion = s; modo = m; reloj = 0; Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { sesion = null; callar(); soltarObjeto(); if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  sesion = s; modo = m; reloj = 0; fallos = []; Object.assign(medida, { suma: 0, n: 0, peores: 0 });
+  s.addEventListener('end', () => { sesion = null; if (!fallos.length) localStorage.removeItem(CLAVE_CAJA); callar(); soltarObjeto(); if (T) { liberar(T.grupo); T = null; } fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
   await renderer.xr.setSession(s);
   try { if (s.supportedFrameRates?.includes(72)) await s.updateTargetFrameRate(72); } catch { /* frecuencia por defecto */ }
   renderer.xr.getReferenceSpace().addEventListener('reset', () => { if (!opciones.ordenador) marcarZona('Las gafas se han recentrado. Marca la zona otra vez: no pierdes lo hecho.'); });
@@ -344,11 +347,28 @@ function botones() {
   if (buena()) buena().antes.B = B;
   const y = otra()?.gamepad.axes?.[3] || 0; // palanca de la mano de la tablet: inclinarla
   if (zona.activa) { const p = buena()?.gamepad.axes?.[3] || y; if (Math.abs(p) > 0.4) zona.tamano(-p * 0.006); return; }
-  if (Math.abs(y) > 0.4 && !fase?.startsWith('foto')) { inclinacion = THREE.MathUtils.clamp(inclinacion + y * 0.012, -1.5, 0.1); localStorage.setItem('rodi.inclinacion', inclinacion.toFixed(2)); }
+  if (Math.abs(y) > 0.4 && !fase?.startsWith('foto')) { inclinacion = THREE.MathUtils.clamp(inclinacion + y * 0.012, -1.5, 0.1); inclCambiada = true; }
+  else if (inclCambiada) { inclCambiada = false; localStorage.setItem('rodi.inclinacion', inclinacion.toFixed(2)); }
 }
+
+// ---------- Caja negra: si algo falla o se cuelga, la página de inicio lo cuenta después ----------
+export const CLAVE_CAJA = 'rodi.caja'; let fallos = [], ultimoApunte = 0;
+function apuntar() {
+  ultimoApunte = performance.now(); const m = renderer.info.memory;
+  try { localStorage.setItem(CLAVE_CAJA, JSON.stringify({ hora: new Date().toLocaleTimeString('es-ES'), sitio: zona.activa ? `zona ${zona.fase}` : fase, modo, fps: medida.suma ? Math.round((1000 * medida.n) / medida.suma) : 0, geo: m.geometries, tex: m.textures, mem: Math.round((performance.memory?.usedJSHeapSize || 0) / 1e6), fallos: fallos.slice(-3) })); } catch { /* sin sitio */ }
+}
+function anotarFallo(e) { const t = `${e?.message || e} ${(e?.stack || '').split('\n')[1] || ''}`.slice(0, 200); if (fallos.at(-1) !== t) { fallos.push(t); console.error(e); apuntar(); } }
+addEventListener('error', (e) => { if (sesion) anotarFallo(e.error || e.message); });
+addEventListener('unhandledrejection', (e) => { if (sesion) anotarFallo(e.reason); });
+renderer.domElement.addEventListener('webglcontextlost', () => { anotarFallo('Las gafas se han quedado sin memoria gráfica'); sesion?.end().catch(() => {}); });
 
 renderer.setAnimationLoop((t, marco) => {
   if (!sesion || !marco) return;
+  try { fotograma(t, marco); } catch (e) { anotarFallo(e); } // un fallo suelto no congela la imagen
+  if (t - ultimoApunte > 5000) apuntar();
+  renderer.render(escena, camara);
+});
+function fotograma(t, marco) {
   const dt = reloj ? Math.min(0.1, (t - reloj) / 1000) : 0.014; if (reloj) { medida.suma += t - reloj; medida.n++; if (t - reloj > 20) medida.peores++; } reloj = t; cuadro++;
   const ref = renderer.xr.getReferenceSpace(), pose = marco.getViewerPose(ref), cabeza = pose ? new V().copy(pose.transform.position) : null;
   moverManos(); botones(); animar(dt);
@@ -378,8 +398,7 @@ renderer.setAnimationLoop((t, marco) => {
       if (tablet.sucia && (!tablet.arrastre || cuadro % 3 === 0)) tablet.dibujar();
     }
   }
-  renderer.render(escena, camara);
-});
+}
 escena.add(rayo); rayo.frustumCulled = false;
 
 // Acceso para las pruebas automáticas

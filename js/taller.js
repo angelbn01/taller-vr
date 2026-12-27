@@ -56,8 +56,8 @@ function edificio(zona) {
   m.add(caja(w, 0.1, d), '#d9dcdf', cx, h, cz);
   for (const lx of [-2.5, 1, 4.5]) m.add(caja(0.25, 0.05, 3.5), '#ffffff', lx, h - 0.09, cz);
   // Puerta de garaje al fondo del coche
-  m.add(caja(3.2, 3, 0.06), '#c3c8cd', -2.6, 1.5, z0 + 0.09);
-  for (let i = 1; i < 6; i++) m.add(caja(3.2, 0.03, 0.08), '#9da3a9', -2.6, i * 0.5, z0 + 0.1);
+  m.add(caja(3.2, 3, 0.06), C.amarillo, -2.6, 1.5, z0 + 0.09);
+  for (let i = 1; i < 6; i++) m.add(caja(3.2, 0.03, 0.08), '#c9a400', -2.6, i * 0.5, z0 + 0.1);
   // Bancos y estantería con neumáticos en la pared del morro
   for (const bz of [-2.4, 0]) { m.add(caja(0.65, 0.06, 1.9), '#8f959b', x0 + 0.45, 0.92, bz); m.add(caja(0.6, 0.85, 1.8), C.negro, x0 + 0.42, 0.45, bz); m.add(caja(0.02, 0.1, 1.7), C.amarillo, x0 + 0.73, 0.75, bz); }
   m.add(caja(0.25, 0.22, 0.45), '#a33a32', x0 + 0.45, 1.06, -2.8).add(caja(0.18, 0.3, 0.18), '#5d6870', x0 + 0.4, 1.1, 0.3);
@@ -68,39 +68,58 @@ function edificio(zona) {
   m.add(caja(0.6, 1.02, 2.4), C.negro, 4.6, 0.51, 1.9).add(caja(0.75, 0.05, 2.5), '#dfe2e5', 4.6, 1.05, 1.9).add(caja(0.02, 0.12, 2.4), C.amarillo, 4.29, 0.85, 1.9);
   m.add(caja(0.04, 0.32, 0.5), '#17181a', 4.65, 1.32, 2.5).add(caja(0.15, 0.12, 0.1), '#17181a', 4.65, 1.12, 2.5);
   g.add(suelo, m.malla());
-  const rotulo = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 0.8), new THREE.MeshBasicMaterial({ map: lienzo(1024, 195, (x) => {
-    x.fillStyle = C.amarillo; x.fillRect(0, 0, 1024, 195); x.fillStyle = C.negro; x.textAlign = 'center'; x.textBaseline = 'middle';
-    x.font = '800 78px Montserrat'; x.fillText('RODI MOTOR SERVICES', 512, 102, 980);
-  }) }));
-  rotulo.position.set(x1 - 0.08, 2.9, 1.2); rotulo.rotation.y = -Math.PI / 2; g.add(rotulo);
-  const rotulo2 = rotulo.clone(); rotulo2.position.set(1.8, 3.2, z0 + 0.08); rotulo2.rotation.y = 0; g.add(rotulo2);
+  // Rótulos: apilado detrás del mostrador y en línea sobre la puerta, en la chapa negra de la fachada
+  const panel = (w2, h2, pw, ph, dibujar) => new THREE.Mesh(new THREE.PlaneGeometry(w2, h2), new THREE.MeshBasicMaterial({ map: lienzo(pw, ph, (x) => { chapa(x, pw, ph); dibujar(x); }) }));
+  const r1 = panel(5.6, 1.95, 1536, 535, (x) => logoApilado(x, 410, 58, 122)); r1.position.set(x1 - 0.08, 2.72, 1.2); r1.rotation.y = -Math.PI / 2;
+  const r2 = panel(7.4, 0.95, 2048, 263, (x) => logoEnLinea(x, 88, 74, 115)); r2.position.set(0.6, 3.6, z0 + 0.14); g.add(r1, r2);
   return g;
 }
 
+// Marta: modelo suave hecho con generar_marta.py. Se carga una vez y se comparte entre partidas.
+let modelo = null, logo = null;
+export async function cargarRecursos() {
+  if (!logo) { const i = new Image(); i.src = 'img/logo.png'; await i.decode(); logo = i; }
+  if (modelo) return;
+  const b = await (await fetch('modelos/marta.bin')).arrayBuffer(), n = new DataView(b).getUint32(0, true), indice = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, n)));
+  modelo = {};
+  for (const [id, { v, t, d }] of Object.entries(indice)) {
+    let o = 4 + n + d; const g = new THREE.BufferGeometry(); g.userData.comun = true;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.slice(o, o += v * 12)), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(b.slice(o, o += v * 4)), 4, true));
+    const s = new Uint8Array(b.slice(o, o += v * 4)), c = new Float32Array(v * 3), k = new THREE.Color();
+    for (let i = 0; i < v; i++) { k.setRGB(s[i * 4] / 255, s[i * 4 + 1] / 255, s[i * 4 + 2] / 255, THREE.SRGBColorSpace); c.set([k.r, k.g, k.b], i * 3); }
+    g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(b.slice(o, o + t * 6)), 1));
+    modelo[id] = g;
+  }
+}
 function marta() {
-  const g = new THREE.Group(), m = new Mezcla(), piel = '#d9a384', jersey = '#8a7f86', pantalon = '#4d5563', pelo = '#4a3228';
-  const esfera = (r) => new THREE.SphereGeometry(r, 14, 10);
-  m.add(new THREE.CapsuleGeometry(0.075, 0.68, 3, 10), pantalon, -0.09, 0.45).add(new THREE.CapsuleGeometry(0.075, 0.68, 3, 10), pantalon, 0.09, 0.45);
-  m.add(caja(0.09, 0.07, 0.24), '#e8e4de', -0.09, 0.035, 0.04).add(caja(0.09, 0.07, 0.24), '#e8e4de', 0.09, 0.035, 0.04);
-  m.add(new THREE.CapsuleGeometry(0.15, 0.36, 4, 14).scale(1.12, 1, 0.75), jersey, 0, 1.15).add(cil(0.045, 0.12, 10), piel, 0, 1.45);
-  m.add(new THREE.CapsuleGeometry(0.045, 0.46, 3, 8), jersey, 0.21, 1.1, 0, 0, 0, 0.1).add(esfera(0.045), piel, 0.235, 0.81);
-  g.add(m.malla());
-  const cabeza = new THREE.Group(), k = new Mezcla(); cabeza.position.set(0, 1.58, 0);
-  k.add(esfera(0.115).scale(0.92, 1.12, 0.95), piel).add(esfera(0.13).scale(0.97, 1.05, 0.95), pelo, 0, 0.035, -0.03).add(esfera(0.1).scale(1, 1.25, 0.6), pelo, 0, -0.09, -0.07);
-  for (const s of [-1, 1]) k.add(esfera(0.013), '#2a2421', 0.04 * s, 0.01, 0.105).add(caja(0.035, 0.007, 0.01), pelo, 0.04 * s, 0.043, 0.108);
-  k.add(caja(0.045, 0.008, 0.01), '#a85a54', 0, -0.055, 0.1).add(esfera(0.014), piel, 0, -0.02, 0.115);
-  cabeza.add(k.malla()); g.add(cabeza);
-  const brazo = new THREE.Group(), b = new Mezcla(); brazo.position.set(-0.2, 1.34, 0);
-  b.add(new THREE.CapsuleGeometry(0.045, 0.2, 3, 8), jersey, 0, -0.13); brazo.add(b.malla());
-  const ante = new THREE.Group(), a = new Mezcla(); ante.position.y = -0.27;
-  a.add(new THREE.CapsuleGeometry(0.04, 0.2, 3, 8), jersey, 0, -0.12).add(cil(0.044, 0.035, 10), '#c9b37a', 0, -0.2).add(esfera(0.045), piel, 0, -0.27);
-  ante.add(a.malla()); brazo.add(ante); g.add(brazo);
-  g.userData.cada = (t) => { // mira el reloj cada 12 s
-    const f = t % 12, k2 = THREE.MathUtils.smoothstep(f, 8, 8.6) - THREE.MathUtils.smoothstep(f, 10.6, 11.2);
-    brazo.rotation.x = -0.55 * k2; ante.rotation.set(-1.55 * k2, 0, 0.5 * k2);
-    cabeza.rotation.set(0.45 * k2, -0.2 * k2 + 0.12 * Math.sin(t * 0.5), 0); g.position.y = 0.004 * Math.sin(t * 1.6);
+  const g = new THREE.Group(), mat = lambert('#ffffff', { vertexColors: true }), pieza = (id, padre, x = 0, y = 0, z = 0) => { const m = new THREE.Mesh(modelo[id], mat); m.position.set(x, y, z); padre.add(m); return m; };
+  pieza('cuerpo', g); g.add(sombra(0.75, 0.6));
+  const cabeza = pieza('cabeza', g, 0, 1.46, 0), ojos = pieza('ojos', cabeza, 0, 0.123, 0), brazo = pieza('brazo', g, -0.152, 1.31, -0.008), ante = pieza('ante', brazo, -0.045, -0.235, 0);
+  g.userData.cada = (t) => { // mira el reloj cada 12 s, respira y parpadea
+    const f = t % 12, k = THREE.MathUtils.smoothstep(f, 8, 8.7) - THREE.MathUtils.smoothstep(f, 10.6, 11.4), p = t % 3.7;
+    brazo.rotation.set(-0.75 * k, 0, 0.12 * k + 0.02 * Math.sin(t * 1.3)); ante.rotation.set(-1.45 * k - 0.12, 0.35 * k, 0.75 * k);
+    cabeza.rotation.set(0.34 * k + 0.02 * Math.sin(t * 0.9), -0.22 * k + 0.1 * (1 - k) * Math.sin(t * 0.45), 0.04 * Math.sin(t * 0.6));
+    ojos.scale.y = p > 3.55 ? Math.max(0.08, Math.abs((p - 3.625) / 0.075)) : 1; g.position.y = 0.003 * Math.sin(t * 1.6);
   };
   return g;
+}
+
+// ---------- Logo ----------
+// Filas de img/logo.png: posición vertical, ancho y alto de cada palabra
+const PALABRA = { RODI: [0, 770, 259], MOTOR: [267, 1222, 262], SERVICES: [537, 1613, 262] };
+function palabra(x, id, color, px, py, alto) {
+  const [y, w, h] = PALABRA[id], k = alto / 262, c = Object.assign(document.createElement('canvas'), { width: Math.ceil(w * k), height: Math.ceil(h * k) }), d = c.getContext('2d');
+  d.imageSmoothingQuality = 'high'; d.drawImage(logo, 0, y, w, h, 0, 0, w * k, h * k); d.globalCompositeOperation = 'source-in'; d.fillStyle = color; d.fillRect(0, 0, c.width, c.height);
+  x.drawImage(c, px, py); return px + w * k;
+}
+export function logoEnLinea(x, px, py, alto, c1 = C.amarillo, c2 = C.blanco) { // RODI MOTOR SERVICES, como en la fachada
+  const hueco = alto * 0.3; return palabra(x, 'SERVICES', c2, palabra(x, 'MOTOR', c2, palabra(x, 'RODI', c1, px, py, alto) + hueco, py, alto) + hueco, py, alto);
+}
+export function logoApilado(x, px, py, alto, c1 = C.amarillo, c2 = C.blanco) { const s = alto * 1.17; palabra(x, 'RODI', c1, px, py, alto); palabra(x, 'MOTOR', c2, px, py + s, alto); palabra(x, 'SERVICES', c2, px, py + 2 * s, alto); }
+function chapa(x, w, h) { // chapa negra ondulada de la fachada
+  x.fillStyle = '#232426'; x.fillRect(0, 0, w, h);
+  for (let i = 0; i < w; i += 16) { x.fillStyle = '#2f3033'; x.fillRect(i, 0, 7, h); x.fillStyle = '#18191a'; x.fillRect(i + 13, 0, 3, h); }
 }
 
 // ---------- Coche ----------
@@ -266,7 +285,7 @@ export function crearTaller(zona, caso) {
     car.add(o.casa); o.casa.add(o.grupo);
   }
 
-  const m = marta(); m.position.set(3.75, 0, 1.75); m.rotation.y = -Math.PI / 2 - 0.25; g.add(m);
+  const m = marta(); m.position.set(3.7, 0, 1.55); m.rotation.y = -Math.PI / 2 - 0.25; g.add(m);
 
   return { grupo: g, sala, coche: c, columnas: xc, buje, rueda: r, freno: f, carro: car, soporte: so, hueco, cosas, marta: m, ELEVADO };
 }

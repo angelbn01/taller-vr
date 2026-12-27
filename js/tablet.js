@@ -1,6 +1,7 @@
 // La tablet: lista de pasos fija a la izquierda y, a la derecha, lo que toca. También es la cámara de fotos.
 import * as THREE from 'three';
 import { COLORES as C } from './config.js';
+import { logoEnLinea } from './taller.js';
 import { PASOS, ORDEN, TABLA_URGENCIA, TRABAJOS, INSTRUCCIONES, FOTO } from './contenido.js';
 
 const W = 1280, H = 880, ANCHO = 0.36, ALTO = (ANCHO * H) / W, IZQ = 430, DX = 460, DW = W - DX - 24;
@@ -59,7 +60,7 @@ export class Tablet {
   dibujar() {
     const g = this.x, e = this.e; this.botones = []; this.sucia = false;
     g.fillStyle = C.grisClaro; g.fillRect(0, 0, W, H); g.fillStyle = C.negro; g.fillRect(0, 0, W, 78); g.fillStyle = C.amarillo; g.fillRect(0, 78, W, 6);
-    this.texto('RODI MOTOR SERVICES', 26, 51, { t: 30, p: 800, c: C.amarillo, f: 'Montserrat' });
+    logoEnLinea(g, 26, 24, 31);
     this.texto(e.examen ? 'Modo examen' : 'Revisión', W - 26, 51, { t: 28, c: C.blanco, a: 'right' });
     PASOS.forEach((p, i) => {
       const y = 98 + i * 70, hecho = i < e.paso, actual = i === e.paso;
