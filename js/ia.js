@@ -166,9 +166,9 @@ export async function preguntarAMarta(sistema, mensajes, alDecir, decisiones = T
 // Valoración del jefe de taller al terminar, a partir de lo que se ha dicho de verdad.
 export async function valorar(sistema, charla) {
   const r = await llamar('/chat/completions', {
-    model: IA.marta.modelo, max_tokens: 500, reasoning: { effort: 'none' }, provider: { order: IA.marta.proveedores },
+    model: IA.marta.modelo, max_tokens: 1500, reasoning: { effort: 'none' }, provider: { order: IA.marta.proveedores },
     messages: [{ role: 'system', content: sistema }, { role: 'user', content: charla }],
-    response_format: { type: 'json_schema', json_schema: { name: 'valoracion', strict: true, schema: objeto({ bien: texto, mejorar: texto, dijiste: texto, mejor: texto }) } },
+    response_format: { type: 'json_schema', json_schema: { name: 'valoracion', strict: true, schema: objeto({ bien: texto, funciono: texto, mejorar: texto, dijiste: texto, mejor: texto, consejos: { type: 'array', items: texto }, puntos: { type: 'array', items: objeto({ n: { type: 'integer' }, prueba: texto, resultado: { type: 'string', enum: ['si', 'no', 'no_aplica'] } }) } }) } },
   });
   return JSON.parse((await r.json()).choices[0].message.content);
 }

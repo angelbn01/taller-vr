@@ -17,12 +17,12 @@ h1{font:800 40px/1.15 Montserrat;margin:0 0 12px}h2{font:700 21px Montserrat;mar
 p,ol{margin:8px 0}ol{padding-left:24px}
 button{font:700 20px Montserrat;background:#f6c400;color:#1e1f22;border:0;border-radius:8px;padding:18px 28px;margin:6px 8px 6px 0;cursor:pointer}
 button.sec{background:#fff;font-size:17px;padding:13px 18px;border:1px solid #b4b9be}
-[hidden]{display:none}button:disabled{opacity:.5}label{display:block;margin:10px 0;cursor:pointer}select{font:17px Inter,sans-serif;padding:6px}input{width:22px;height:22px;vertical-align:-5px;margin-right:8px}
+[hidden]{display:none}button:disabled{opacity:.5}label{display:block;margin:10px 0;cursor:pointer}select{font:17px Inter,sans-serif;padding:6px}input[type=text]{font:17px Inter,sans-serif;padding:8px 10px;border:1px solid #b4b9be;border-radius:8px;width:9em}.boton{display:inline-block;font:700 17px Montserrat;background:#fff;border:1px solid #b4b9be;border-radius:8px;padding:13px 18px;text-decoration:none}input[type=checkbox]{width:22px;height:22px;vertical-align:-5px;margin-right:8px}
 #estado:not(:empty){background:#1e1f22;color:#fff;border-radius:8px;padding:12px 16px}
 a{color:#1e1f22}
 #ayuda{position:fixed;inset:auto 0 0 0;z-index:9999;background:#1e1f22;color:#fff;padding:8px 14px;font-size:14px;text-align:center}
 </style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=8a3103e9","./js/charla.js":"./js/charla.js?v=8a3103e9","./js/config.js":"./js/config.js?v=8a3103e9","./js/contenido.js":"./js/contenido.js?v=8a3103e9","./js/fase0.js":"./js/fase0.js?v=8a3103e9","./js/ia.js":"./js/ia.js?v=8a3103e9","./js/inicio.js":"./js/inicio.js?v=8a3103e9","./js/juego.js":"./js/juego.js?v=8a3103e9","./js/marta.js":"./js/marta.js?v=8a3103e9","./js/mostrador.js":"./js/mostrador.js?v=8a3103e9","./js/ordenador.js":"./js/ordenador.js?v=8a3103e9","./js/sonido.js":"./js/sonido.js?v=8a3103e9","./js/tablet.js":"./js/tablet.js?v=8a3103e9","./js/taller.js":"./js/taller.js?v=8a3103e9","./js/zona.js":"./js/zona.js?v=8a3103e9"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=cd084403","./js/central.js":"./js/central.js?v=cd084403","./js/charla.js":"./js/charla.js?v=cd084403","./js/config.js":"./js/config.js?v=cd084403","./js/contenido.js":"./js/contenido.js?v=cd084403","./js/fase0.js":"./js/fase0.js?v=cd084403","./js/final.js":"./js/final.js?v=cd084403","./js/ia.js":"./js/ia.js?v=cd084403","./js/informe.js":"./js/informe.js?v=cd084403","./js/inicio.js":"./js/inicio.js?v=cd084403","./js/juego.js":"./js/juego.js?v=cd084403","./js/marta.js":"./js/marta.js?v=cd084403","./js/mostrador.js":"./js/mostrador.js?v=cd084403","./js/ordenador.js":"./js/ordenador.js?v=cd084403","./js/sonido.js":"./js/sonido.js?v=cd084403","./js/tablet.js":"./js/tablet.js?v=cd084403","./js/taller.js":"./js/taller.js?v=cd084403","./js/zona.js":"./js/zona.js?v=cd084403"}}</script>
 </head>
 <body>
 <header><canvas id="logo" role="img" aria-label="Rodi Motor Services"></canvas></header>
@@ -34,7 +34,9 @@ a{color:#1e1f22}
 <label><input type="checkbox" id="zurdo"> Soy zurdo: la tablet en la mano derecha</label>
 <label><input type="checkbox" id="consejos"> Consejos de venta durante la charla</label>
 <label><input type="checkbox" id="examen"> Modo examen: sin ayudas ni consejos</label>
-<label id="cualFicha" hidden>Marta de hoy: <select id="ficha"><option value="0">Al azar</option><option value="1">1. No se fía</option><option value="2">2. Con prisa</option><option value="3">3. Compara precios</option><option value="4">4. Lo decide con su pareja</option><option value="5">5. Va justa de dinero</option></select></label>
+<label id="cualFicha" hidden>Marta de hoy: <select id="ficha"><option value="0">Al azar</option></select></label>
+<label>Tu código, para que central sepa de quién es el resultado: <input type="text" id="quien" maxlength="20" autocomplete="off" placeholder="Opcional"></label>
+<p id="propios" hidden>Este aparato usa personajes de prueba, distintos de los publicados. <button id="originales" class="sec">Volver a los publicados</button></p>
 <label><input type="checkbox" id="habitacion"> Ver mi sala en blanco y negro al marcar la zona</label>
 <h2>La voz de Marta</h2>
 <p id="marta">Comprobando…</p><button id="conectar" class="sec" hidden>Conectar con OpenRouter</button><button id="micro" class="sec" hidden>Activar micrófono</button>
@@ -46,8 +48,11 @@ a{color:#1e1f22}
 <li>Apoya el mando en el suelo, con los botones hacia arriba, y aprieta el gatillo.</li>
 <li>Levántate y marca tres puntos en el suelo, apuntando y apretando el gatillo: las dos esquinas del lado donde quieres el coche y un punto detrás de ti.</li></ol>
 <p>Mientras marcas la zona ves tu sala. Después el taller lo tapa todo. Si te acercas al borde sale una rejilla amarilla, y si te sales vuelves a ver tu sala. Marca solo suelo libre: al menos 1 × 1 metro, mejor 2 × 2.</p>
+<h2>Para central</h2>
+<p>Crea y cambia los personajes de Marta, elige qué se evalúa y revisa las conversaciones. <span id="hechas"></span></p>
+<p><a class="boton" href="central.html">Abrir la página de central</a></p>
 <h2>Otras opciones</h2>
-<button id="ordenador" class="sec">Probar en el ordenador</button><button id="csv" class="sec">Descargar resultados</button>
+<button id="ordenador" class="sec">Probar en el ordenador</button>
 <p><a href="fase0.html">Pruebas técnicas</a></p>
 </main>
 <script>
@@ -55,5 +60,5 @@ a{color:#1e1f22}
 { const b = document.getElementById('entrar'), otra = () => { if (!window.webLista) { b.textContent = 'Volver a cargar'; document.getElementById('estado').textContent = 'La web no se ha cargado bien. Pulsa el botón para cargarla otra vez.'; } };
 b.onclick = () => location.replace(location.pathname + '?r=' + Date.now()); addEventListener('error', otra, true); setTimeout(otra, 15000); }
 </script>
-<script type="module" src="js/inicio.js?v=8a3103e9"></script>
+<script type="module" src="js/inicio.js?v=cd084403"></script>
 </body></html>

@@ -64,6 +64,30 @@ export const VOZ = {
   presupuesto: 'Prepara el presupuesto. Elige solo lo que de verdad necesita.',
   presupuesto_vacio: 'El presupuesto está vacío.',
   fin: 'Buen trabajo. Marta te espera en el mostrador.',
+  firma_quita: 'Quita del presupuesto lo que Marta no ha aceptado.',
+  firma_pasa: 'Ahora estira el brazo y pásale la tablet, para que firme.',
+  firma_tu: 'Te toca firmar a ti. Apunta al recuadro, mantén el gatillo y dibuja tu firma.',
+  firma_envia: 'Quiere pensárselo. Envíale el presupuesto con las fotos.',
+  firma_adios: 'Marta se ha ido. Vamos a ver qué ha pasado.',
+  q1: 'Aquí tienes cuatro pastillas. Coge las que ya no pueden seguir en un coche y tíralas al contenedor.',
+  q1_bien: 'Eso es. Por debajo de tres milímetros, se cambian.',
+  q1_mal: 'Esa todavía tiene material. Fíjate en las más finas.',
+  q2: 'Coge la chincheta y clávala donde estaba el desgaste peligroso.',
+  q2_bien: 'Ahí era. Por dentro no se ve, y por eso hay que medirlo.',
+  q2_mal: 'Por ahí aún quedaba dibujo. Acuérdate de lo que mediste.',
+  q3: 'Ordena la conversación: qué haces primero y qué dejas para el final.',
+  q3_bien: 'Perfecto. Primero pregunta, luego enseña la foto, después explica, y el precio al final.',
+  q3_mal: 'Casi. Las que están en rojo no van ahí.',
+  q4: '¿Qué le preocupaba hoy a Marta? Coge lo que encaja con ella y ponlo en la bandeja.',
+  q4_mal: 'Eso no le preocupaba hoy. Piensa en lo que te ha contado.',
+  q_solucion: 'Te lo enseño yo. Era así.',
+  o_maleta: 'La maleta. Tenía un viaje por delante.',
+  o_factura: 'La factura antigua. Ya le cobraron una vez algo que no hacía falta.',
+  o_hucha: 'La hucha. Este mes iba justa de dinero.',
+  o_reloj: 'El reloj. No tenía tiempo que perder.',
+  o_presupuesto: 'El otro presupuesto. Estaba comparando precios.',
+  o_sonajero: 'El sonajero. En ese coche va un bebé.',
+  final: 'Has terminado. Mira tu resultado en la tablet.',
 };
 
 export const INSTRUCCIONES = {
@@ -78,11 +102,33 @@ export const INSTRUCCIONES = {
   presupuesto: 'Apunta a un trabajo y aprieta el gatillo para añadirlo o quitarlo.',
 };
 
+// ---------- Cuestionario con objetos ----------
+export const PRUEBAS = [
+  { id: 'q1', titulo: '¿Cuál ya no vale?', instr: 'Coge con el gatillo las pastillas que ya no pueden seguir en un coche y tíralas al contenedor.' },
+  { id: 'q2', titulo: 'Marca el punto', instr: 'Coge la chincheta y clávala en la parte del neumático donde estaba el desgaste peligroso.' },
+  { id: 'q3', titulo: 'Ordena la conversación', instr: 'Coge cada bloque y ponlo en su hueco: qué se hace primero y qué se deja para el final.' },
+  { id: 'q4', titulo: '¿Qué le preocupaba a Marta?', instr: 'Coge lo que encaja con la Marta de hoy y ponlo en la bandeja.' },
+];
+export const PASTILLAS_MESA = [9, 2.5, 6, 1.5]; // mm; por debajo de 3, a la basura
+export const BLOQUES = ['Preguntar', 'Enseñar la foto', 'Explicar', 'Dar el precio']; // en el orden que mejor funciona
+export const OBJETOS = { maleta: 'Maleta', factura: 'Factura antigua', hucha: 'Hucha', reloj: 'Reloj', presupuesto: 'Otro presupuesto', sonajero: 'Sonajero' };
+
+// ---------- Buzón de central: opcional ----------
+// Dirección que reparte los personajes a todas las gafas y recibe los resultados. Vacía: todo se queda en cada aparato.
+export const BUZON = { url: '' };
+
 // ---------- Conversación con Marta. Su personalidad y las cinco fichas están en marta.md ----------
 export const PIEZA_NUEVA = { neumatico: 8, pastilla: 11 }; // mm de una pieza nueva, para comparar
 export const IDEAS = ['Pregunta primero. ¿Para qué usa el coche?', 'Enseña antes de hablar de precio.', 'Separa lo urgente de lo que puede esperar.'];
 // Frases fijas de Marta, ya grabadas en voz/marta_*.mp3
 export const VOZ_MARTA = {
+  hola_1: 'Hola. ¿Ya están los neumáticos? Es que tengo un poco de prisa.',
+  hola_2: 'Hola, perdona, ¿está ya el coche? Es que voy fatal de tiempo.',
+  hola_3: 'Hola. Antes de nada: en otro taller me lo dejan todo por doscientos cincuenta. A ver qué me dices tú.',
+  hola_4: '¡Hola! ¿Qué tal ha ido? ¿Está todo bien?',
+  hola_5: 'Hola… Eran solo los dos neumáticos, ¿no?',
+  firma: 'A ver… sí, está bien. Te lo firmo.',
+  enviado: 'Vale, ya me ha llegado. Lo miro con calma y te digo algo.',
   no_oido: 'Perdona, no te he oído, ¿me lo repites?',
   tiempo: 'Perdona, me tengo que ir. ¿En qué quedamos?',
   mmm: 'Mmm…',
@@ -97,4 +143,5 @@ export const DECISIONES = {
 export const NOMBRE_CRITERIO = { entiende: 'Lo entiende', cree: 'Se lo cree', le_importa: 'Le importa', puede_pagar: 'Puede pagarlo' };
 export const JEFE = `Eres el jefe de taller de Rodi. Has escuchado a un mecánico hablar con una clienta, Marta, y le das una valoración breve, cercana y honesta. Tratas de tú. Español de España, frases cortas, sin tecnicismos de ventas ni nombres internos de campos.
 Vender no es el objetivo: un buen no, bien informado, vale más que un sí con presión. Si Marta no tenía dinero para todo, lo correcto era priorizar los neumáticos, avisar del riesgo de los frenos con calma y darle una cita cercana. No inventes nada que no esté en la conversación. Antes de escribir "mejorar", repasa la charla en orden: no le pidas algo que sí hizo ni le digas que lo hizo tarde si lo hizo al principio. Si todo fue bien, propón un detalle para la próxima. Háblale directamente: enseñaste, prueba a preguntar.
-Campos: "bien": lo mejor que ha hecho, una frase. "mejorar": lo más importante que puede mejorar, una frase. "dijiste": una frase textual del mecánico que se podía decir mejor, copiada tal cual y corta; si no hay ninguna, cadena vacía. "mejor": cómo decirla mejor, una frase; si no hay, cadena vacía. Máximo 25 palabras por campo.`;
+Campos: "bien": lo mejor que ha hecho, una frase. "funciono": la frase textual del mecánico que mejor funcionó con Marta, copiada tal cual y corta (o el trozo que importa); si no hay ninguna, cadena vacía. "mejorar": lo más importante que puede mejorar, una frase. "dijiste": una frase textual del mecánico que se podía decir mejor, copiada tal cual y corta; si no hay ninguna, cadena vacía. "mejor": cómo decirla mejor, una frase; si no hay, cadena vacía. "consejos": tres consejos distintos y concretos para la próxima vez, de menos de 14 palabras cada uno. Máximo 25 palabras por campo.
+"puntos": un resultado por cada punto de la lista PUNTOS QUE EVALÚA CENTRAL, con su mismo número n. resultado: "si" si lo hizo, "no" si no lo hizo, "no_aplica" solo si la situación no se dio. Juzga por lo que pasó y en qué orden; las líneas van numeradas y con su minuto. prueba: en menos de 15 palabras, qué dijo o hizo que lo demuestra, o qué faltó.`;

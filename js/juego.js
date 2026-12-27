@@ -7,6 +7,9 @@ import { cargarRecursos, situarTaller, ajustarTaller, orientarReflejos, capturar
 import { Tablet } from './tablet.js';
 import { prepararSonido, hablar, callar, sonido, audio } from './sonido.js';
 import { Mostrador, prepararCharla } from './mostrador.js';
+import { Final } from './final.js';
+import { hacerInforme, archivar, puntuar } from './informe.js';
+import { cargarGuion, activas } from './charla.js';
 import { locutor } from './ia.js';
 import { IA } from './config.js';
 
@@ -71,7 +74,7 @@ function moverManos() {
     m.rayo.matrix.decompose(m.posicion, m.grupo.quaternion, e);
     m.direccion.set(0, 0, -1).applyQuaternion(m.grupo.quaternion);
     m.agarre.matrix.decompose(m.posicion, new THREE.Quaternion(), e); // sitio del puño, orientación de puntería
-    m.guante.userData.cerrar(m === buena() ? !!sujeto && !sujeto.rueda : tablet.grupo.visible);
+    m.guante.userData.cerrar(m === buena() ? (!!sujeto && !sujeto.rueda) || !!final.lapiz?.visible : tablet.grupo.visible);
     m.grupo.position.copy(m.posicion); m.grupo.updateMatrixWorld(true);
   }
 }
@@ -95,7 +98,7 @@ const tablet = new Tablet(); tablet.grupo.visible = false; escena.add(tablet.gru
 let inclCambiada = false, inclinacion = Number(localStorage.getItem('rodi.inclinacion') ?? -0.85);
 let T = null, rejilla, zonaR, sueloY = 0, caso, partida, fase = null, sujeto = null, nacer = -1, congelado = 0;
 let pideFoto = false, ocio = 0, pistaVista = false, pista = null, contacto = { id: null, t: 0, hecho: false }, tuerca = { o: null, t: 0 }, ultimoError = 0, brillos = [];
-const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, charla: 8, fin: 9 };
+const PASO = { orden: 0, medir: 1, foto_neumatico: 2, tornillos: 3, rueda: 3, pastilla: 4, foto_pastilla: 5, urgencia: 6, presupuesto: 7, charla: 8, firma: 9, cuestionario: 10, fin: 11 };
 const fantasma = guante(true, new THREE.MeshBasicMaterial({ color: C.interfaz, transparent: true, opacity: 0.45, depthWrite: false })); fantasma.visible = false; escena.add(fantasma);
 
 const aroFoto = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.004, 8, 32), new THREE.MeshBasicMaterial({ color: C.interfaz }));
@@ -124,7 +127,7 @@ export function guardada() { try { const g = JSON.parse(localStorage.getItem(CLA
 function guardar() {
   if (!partida || !(fase in PASO)) return;
   if (fase === 'orden') return;
-  try { if (fase === 'fin') localStorage.removeItem(CLAVE_GUARDADA); else localStorage.setItem(CLAVE_GUARDADA, JSON.stringify({ hora: Date.now(), fase, caso: CASOS.indexOf(caso), minutos: performance.now() - partida.inicio, partida, dentro: tablet.e.dentro })); } catch { /* sin sitio */ }
+  try { if (fase === 'fin') localStorage.removeItem(CLAVE_GUARDADA); else localStorage.setItem(CLAVE_GUARDADA, JSON.stringify({ hora: Date.now(), fase: fase === 'firma' ? 'cuestionario' : fase, caso: CASOS.indexOf(caso), minutos: performance.now() - partida.inicio, partida, dentro: tablet.e.dentro })); } catch { /* sin sitio */ }
 }
 function restaurar(g) { // deja el taller como estaba al empezar esa fase
   Object.assign(partida, g.partida, { inicio: performance.now() - g.minutos });
@@ -143,29 +146,29 @@ function quitarEtiquetas() { for (const e of pegadas) liberar(e.grupo); pegadas 
 function fabricar(z) { // se fabrica una vez; si cambia la zona, solo se recoloca lo que depende de ella
   if (T && !rehecho) { if (Math.abs(T.ancho - z.ancho) > 0.005 || Math.abs(T.fondo - z.fondo) > 0.005) { ajustarTaller(T, z); ponerRejilla(z); } return; }
   if (T) liberar(T.grupo); rehecho = false;
-  T = crearTaller(z, CASOS[0]); for (const c of CASOS) frenoDe(T, c.pastilla); escena.add(T.grupo); ponerRejilla(z);
+  T = crearTaller(z, CASOS[0]); for (const c of CASOS) frenoDe(T, c.pastilla); final.fabricar(T); escena.add(T.grupo); ponerRejilla(z);
 }
 // Se hace en la página, antes de entrar: fabrica el taller y lo dibuja entero una vez, escondido, para que la gráfica lo tenga todo listo.
 let listo = null;
 export const preparar = () => (listo ??= (async () => {
-  prepararCharla(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
+  prepararCharla(); verFichas(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
   const L = 1.8; fabricar({ a: new V(-L / 2, 0, 0), u: new V(1, 0, 0), n: new V(0, 0, 1), ancho: L, fondo: L, tipo: L < 1.5 ? 'estático' : L <= 2 ? 'compacta' : 'normal' });
   capturarReflejos(renderer, T); frenoDe(T, PIEZA_NUEVA.pastilla); const mano = guante(true), eti = etiqueta('rojo'); escena.add(mano, eti.grupo); await 0; rotular(' '); tablet.dibujar();
   const antes = []; escena.traverse((o) => { antes.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
   const ojo = new THREE.WebGLRenderTarget(64, 64); ojo.isXRRenderTarget = true; ojo.texture.colorSpace = renderer.outputColorSpace; // se comporta como la imagen de las gafas
   const xr = renderer.xr.enabled; renderer.xr.enabled = false;
-  try { renderer.setRenderTarget(ojo); renderer.render(escena, camara); for (const f of ['neumatico', 'pastilla']) retratar(f); tablet.mostrar('comparar'); renderer.setRenderTarget(ojo); renderer.render(escena, camara); tablet.mostrar(null); tablet.verCamara(renderer, escena); tablet.congelar(null); renderer.setRenderTarget(ojo); renderer.render(escena, camara); renderer.getContext().finish(); } finally { renderer.setRenderTarget(null); renderer.xr.enabled = xr; }
+  try { renderer.setRenderTarget(ojo); renderer.render(escena, camara); for (const f of ['neumatico', 'pastilla']) retratar(f); tablet.ponerPapel(480, ''); tablet.mostrar('pastilla'); renderer.setRenderTarget(ojo); renderer.render(escena, camara); tablet.mostrar(null); tablet.verCamara(renderer, escena); tablet.congelar(null); renderer.setRenderTarget(ojo); renderer.render(escena, camara); renderer.getContext().finish(); } finally { renderer.setRenderTarget(null); renderer.xr.enabled = xr; }
   for (const [o, v, f] of antes) { o.visible = v; o.frustumCulled = f; }
   ojo.dispose(); mano.removeFromParent(); liberar(eti.grupo); T.grupo.visible = false;
 })().catch((e) => { listo = null; throw e; }));
 function nuevaPartida(mismo) {
-  mostrador.parar(); vozJefe?.callar(); vozJefe = null; tablet.mostrar(null); retratadas.clear();
+  final.parar(); mostrador.parar(); vozJefe?.callar(); vozJefe = null; tablet.mostrar(null); tablet.firmas = {}; retratadas.clear();
   devolver(); anims = []; brillos = []; senalado = null; quitarEtiquetas();
   const g = reanudar; reanudar = null; if (g) mismo = CASOS[g.caso];
   const i = mismo ? CASOS.indexOf(mismo) : elegirCaso(); caso = CASOS[i]; anims = [];
   fabricar(zonaR); renovarTaller(T, caso); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true;
   partida = { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), caso: i + 1, examen: opciones.examen, inicio: performance.now(), medidas: {}, pastilla: null, fotos: { neumatico: 0, pastilla: 0 }, fallosUrgencia: { neumatico: 0, pastilla: 0 }, etiquetas: {}, fallosHerramienta: 0 };
-  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, consejos: opciones.consejos, aviso: null, ver: null, mira: false, salir: false, charla: null, valora: null });
+  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, consejos: opciones.consejos, aviso: null, ver: null, mira: false, salir: false, charla: null, valora: null, firmado: false, pagina: null });
   T.rueda.puntos.forEach((p) => { p.visible = false; }); T.freno.anillo.visible = false;
   alNacer = g ? g.fase : 'orden'; if (g) restaurar(g);
   nacer = 0; fase = 'nacer'; tablet.grupo.visible = false; nacimiento(0);
@@ -175,7 +178,7 @@ function ponerRejilla(zonaR) {
   const l = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints([[-1, 0], [1, 0], [1, 1], [-1, 1]].map(([x, z]) => new V((x * zonaR.ancho) / 2, 0.006, z * zonaR.fondo))), new THREE.LineBasicMaterial({ color: C.amarillo })); rejilla.add(l);
 }
 function recolocar() {
-  fabricar(zonaR); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true; previo.visible = false; tablet.grupo.visible = fase !== 'nacer'; if (mostrador.montado) { mostrador.zona = zonaR; mostrador.colocar(); }
+  fabricar(zonaR); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true; previo.visible = false; tablet.grupo.visible = fase !== 'nacer'; if (mostrador.montado) { mostrador.zona = zonaR; mostrador.colocar(); if (final.modo === 'quiz') { final.zona = zonaR; const v = Object.values(final.pruebas).map((p) => p.g.visible); final.colocar(); Object.values(final.pruebas).forEach((p, i) => { p.g.visible = v[i]; }); } }
 }
 // El taller nace: suelo y paredes, y el coche sube en el elevador.
 function nacimiento(t) {
@@ -195,7 +198,7 @@ function error(voz, texto = VOZ[voz]) {
 }
 function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anterior
   devolver(); pideFoto = false; fase = f; leer = 0; progreso(); apuntar(); contacto = { id: null, t: 0 };
-  const voz = { tornillos: 'quitar', rueda: 'coge_rueda', charla: 'fin', fin: '' }[f] ?? f; if (VOZ[voz]) hablar(voz, tras);
+  const voz = { tornillos: 'quitar', rueda: 'coge_rueda', charla: 'fin', firma: '', cuestionario: '', fin: 'final' }[f] ?? f; if (VOZ[voz]) hablar(voz, tras);
   const p = { paso: PASO[f], modo: f }; if (!tras) p.aviso = null;
   if (f.startsWith('foto')) Object.assign(p, { modo: 'foto', titulo: f === 'foto_neumatico' ? 'Foto del neumático' : 'Foto de la pastilla', instr: INSTRUCCIONES[f] });
   if (f === 'tornillos' || f === 'rueda') Object.assign(p, { modo: 'texto', titulo: 'Quitar la rueda', instr: INSTRUCCIONES[f], grande: f === 'tornillos' ? `${partida.tuercas?.length || 0} / 5` : '' });
@@ -203,7 +206,7 @@ function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anter
   tablet.visor.visible = p.modo === 'foto'; if (p.modo === 'foto') tablet.congelar(null);
   if (f === 'charla') { partida.ficha ??= elegirFicha(); for (const k of ['neumatico', 'pastilla']) if (!retratadas.has(k)) fotoSola(k); mostrador.empezar({ T, zona: zonaR, partida, caso, ficha: partida.ficha }); }
   if (f === 'fin') { p.resumen = cerrar(); terminarCharla(p); }
-  tablet.poner(p); resaltar(); guardar();
+  tablet.poner(p); if (f === 'firma') final.firmar(partida); if (f === 'cuestionario') { if (mostrador.estado === 'fuera') mostrador.situar({ T, zona: zonaR, partida, caso }); final.preguntar(partida, zonaR); } resaltar(); guardar();
 }
 function resaltar() {
   for (const m of brillos) m.material.emissive.set('#000');
@@ -217,7 +220,7 @@ function resaltar() {
 
 // ---------- Coger y soltar ----------
 // Un solo gesto para todo: apuntar (o acercar la mano) y apretar el gatillo.
-const cosasDe = () => ({ medir: ['medidor', 'pistola', 'galga'], tornillos: ['medidor', 'pistola', 'galga'], pastilla: ['medidor', 'pistola', 'galga'], urgencia: ['verde', 'ambar', 'rojo'] }[fase] || []).map((k) => T.cosas[k]).concat(fase === 'rueda' ? [{ rueda: true, grupo: T.rueda.grupo, malla: T.rueda.resto }] : []);
+const cosasDe = () => ({ medir: ['medidor', 'pistola', 'galga'], tornillos: ['medidor', 'pistola', 'galga'], pastilla: ['medidor', 'pistola', 'galga'], urgencia: ['verde', 'ambar', 'rojo'] }[fase] || []).map((k) => T.cosas[k]).concat(fase === 'cuestionario' ? final.cosas() : [], fase === 'rueda' ? [{ rueda: true, grupo: T.rueda.grupo, malla: T.rueda.resto }] : []);
 const angulo = (m, p) => p.clone().sub(m.posicion).angleTo(m.direccion);
 function buscar(m) { // lo que está junto a la mano o, si no, lo que se señala
   let mejor = null, nota = Infinity;
@@ -231,7 +234,7 @@ function buscar(m) { // lo que está junto a la mano o, si no, lo que se señala
 }
 function tomar(o) {
   devolver(); const m = buena(); sujeto = o;
-  if (o.rueda) llevar(o.grupo, m.grupo, new V(0, -0.05, -0.4), QUIETO, 0.3); else llevar(o.grupo, m.grupo, new V(0, 0, o.tipo ? -0.05 : -0.03), QUIETO, 0.18);
+  if (o.rueda) llevar(o.grupo, m.grupo, new V(0, -0.05, -0.4), QUIETO, 0.3); else if (o.coge) llevar(o.grupo, m.grupo, new V(0, ...o.coge), QUIETO, 0.18); else llevar(o.grupo, m.grupo, new V(0, 0, o.tipo ? -0.05 : -0.03), QUIETO, 0.18);
   sonido.coger(); vibrar(m, 0.6, 70); progreso();
 }
 function devolver() { // cada cosa vuelve sola a su sitio
@@ -268,6 +271,8 @@ function gatillo() {
   const m = buena(); if (!m) return;
   if (zona.activa) { sonido.clic(); vibrar(m, 0.4, 40); zona.gatillo(m); return; }
   if (!T || !fase || fase === 'nacer') return;
+  if (sujeto?.quiz) { const s = sujeto, d = final.destino(m, s, false); if (d) return dejar(s, d); return; }
+  if (fase === 'firma') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else escribe = true; return; }
   if (fase === 'charla') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else mostrador.pulsar(); return; }
   if (fase.startsWith('foto')) { pideFoto = true; return; }
   if (!sujeto && tablet.punto) { if (tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); } return; }
@@ -275,12 +280,16 @@ function gatillo() {
   const o = buscar(m); if (o) return tomar(o);
   if (sujeto?.rueda) avisar(VOZ.rueda_mal);
 }
-function soltarGatillo() { tablet.soltar(); mostrador.soltar(); }
+let escribe = false;
+function dejar(s, d) { sujeto = null; final.soltar(s, d, llevar, (o) => llevar(o.grupo, o.casa, CERO.clone(), QUIETO.clone(), 0.35)); progreso(); }
+function soltarGatillo() { escribe = false; tablet.soltar(); mostrador.soltar(); }
 tablet.alPulsar = (id) => {
   if (id === 'consejos') { opciones.consejos = !opciones.consejos; localStorage.setItem('rodi.consejos', opciones.consejos ? '1' : '0'); return tablet.poner({ consejos: opciones.consejos, ...(!opciones.consejos && tablet.e.aviso?.tipo === 'consejo' ? { aviso: null } : {}) }); }
   if (id === 'saludar') return void mostrador.saludar();
   if (id === 'sin_charla') return mostrador.salir();
-  if (id === 'pagina') return tablet.poner({ pagina: tablet.e.pagina === 'revision' ? 'charla' : 'revision' });
+  if (id === 'pagina') return tablet.poner({ pagina: tablet.siguiente });
+  if (id === 'otra_charla') return repetirCharla();
+  if (fase === 'firma') return final.pulsar(id);
   if (id.startsWith('ver_')) return tablet.mostrar(id.slice(4));
   if (id === 'empezar') { progreso(); ir('medir'); } else if (id === 'zona') marcarZona(); else if (id === 'repetir') { callar(); nuevaPartida(); } else if (id === 'listo') {
     if (!tablet.e.dentro.length) return error('presupuesto_vacio');
@@ -317,19 +326,24 @@ function fotoSola(k) { // al continuar una partida guardada, las fotos se repite
   g.quaternion.setFromRotationMatrix(new THREE.Matrix4().lookAt(ojo, o.p, new V(0, 1, 0))); g.position.copy(ojo).sub(tablet.camara.position.clone().applyQuaternion(g.quaternion)); g.updateMatrixWorld(true); for (const e of pegadas) e.grupo.visible = false; retratar(k); for (const e of pegadas) e.grupo.visible = true; g.position.copy(p); g.quaternion.copy(q); g.updateMatrixWorld(true);
 }
 // ---------- Marta ----------
-const mostrador = new Mostrador({ escena, tablet, avisar, opciones, vibrar: (f, ms) => vibrar(otra(), f, ms), alTerminar: () => ir('fin') }); let vozJefe = null;
+const mostrador = new Mostrador({ escena, tablet, avisar, opciones, vibrar: (f, ms) => vibrar(otra(), f, ms), alTerminar: () => ir(partida.charla ? 'firma' : 'cuestionario') }); let vozJefe = null;
+const final = new Final({ escena, tablet, mostrador, avisar, vibrar: (f, ms) => vibrar(buena(), f, ms), alTerminar: () => ir(fase === 'firma' && !partida.quiz?.length ? 'cuestionario' : 'fin') });
+let fichas = [1]; const verFichas = () => cargarGuion().then((G) => { fichas = activas(G).map((f) => f.n); }).catch(() => {});
+function repetirCharla() { // otra charla con la misma Marta, sin repetir la revisión ni el cuestionario
+  callar(); vozJefe?.callar(); vozJefe = null; final.parar(); Object.assign(partida, { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), inicio: performance.now(), charla: null, valora: null, valorado: null, repite: true }); Object.assign(tablet.e, { charla: null, valora: null, firmado: false, pagina: null, salir: false }); ir('charla');
+}
 function elegirFicha() { // la primera partida, siempre la 1; después al azar sin repetir. En modo examen se puede fijar
-  if (opciones.examen && opciones.ficha > 0) return opciones.ficha;
-  const u = Number(localStorage.getItem('rodi.ultimaFicha')) || 0; let n = 1; if (u) do n = 1 + Math.floor(Math.random() * 5); while (n === u);
+  if (opciones.examen && fichas.includes(opciones.ficha)) return opciones.ficha;
+  const u = Number(localStorage.getItem('rodi.ultimaFicha')) || 0, otras = fichas.filter((k) => k !== u), n = u && otras.length ? otras[Math.floor(Math.random() * otras.length)] : fichas[0];
   localStorage.setItem('rodi.ultimaFicha', n); return n;
 }
-function terminarCharla(p) { // valoración del jefe, con tus frases
-  tablet.mostrar(null); const c = partida.charla, quien = partida; Object.assign(p, { charla: c, pagina: c ? 'charla' : 'revision', valora: null, valorando: !!c?.turnos }); if (!c?.turnos) return;
-  partida.valora.then((v) => {
-    if (partida !== quien || fase !== 'fin') return; tablet.poner({ valora: v, valorando: false }); if (!v) return;
-    vozJefe = locutor(IA.vozMecanico, audio(), audio().destination); vozJefe.decir(v.bien); vozJefe.decir(v.mejorar); vozJefe.fin().catch(() => {});
-  });
+function terminarCharla(p) { // la hoja final; la valoración del jefe suele estar lista cuando acaba el cuestionario
+  tablet.mostrar(null); final.grupo.visible = false; const c = partida.charla, quien = partida, min = (performance.now() - partida.inicio) / 60000, listo = () => archivar(hacerInforme(quien, caso, min), true);
+  Object.assign(p, { charla: c, pagina: null, valora: quien.valorado || null, valorando: !!c?.turnos && !quien.valorado && !!quien.valora?.then, puntos: puntuar(quien), firmado: !!quien.firmado }); if (!p.valorando) { listo(); return c && quien.valorado ? felicitar(quien.valorado) : null; }
+  archivar(hacerInforme(quien, caso, min), false);
+  quien.valora.then((v) => { listo(); if (partida !== quien || fase !== 'fin') return; tablet.poner({ valora: v, valorando: false, puntos: puntuar(quien) }); if (v) felicitar(v); });
 }
+function felicitar(v) { vozJefe = locutor(IA.vozMecanico, audio(), audio().destination); const j = vozJefe; setTimeout(() => { if (vozJefe !== j || fase !== 'fin') return; j.decir(v.bien); j.decir(v.dijiste && v.mejor ? `Una cosa. En vez de: ${v.dijiste}. Prueba: ${v.mejor}` : v.mejorar); j.fin().catch(() => {}); }, 3200); } // después de «Has terminado»
 let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
 
 // ---------- Contactos de las herramientas ----------
@@ -387,7 +401,7 @@ function gesto() {
   return null;
 }
 function ayudar(dt) {
-  if (opciones.examen || fase === 'fin' || fase === 'charla') return;
+  if (opciones.examen || ['fin', 'charla', 'firma', 'cuestionario'].includes(fase)) return;
   ocio += dt;
   if (!pista && !pistaVista && ocio > AYUDA_SEGUNDOS) { const g = gesto(); pistaVista = true; if (g) pista = { a: g[0], b: g[1], t: 0 }; }
   if (!pista) return;
@@ -397,14 +411,10 @@ function ayudar(dt) {
 }
 
 // ---------- Cierre ----------
-export const CLAVE_PARTIDAS = 'rodi.partidas';
 function cerrar() {
   const p = partida, min = (performance.now() - p.inicio) / 60000, t = p.trabajos, suma = (l) => l.reduce((s, x) => s + x.precio, 0);
   const necesario = suma(TRABAJOS.filter((x) => x.necesario)), ofrecido = suma(TRABAJOS.filter((x) => t.includes(x.id)));
   const sobran = TRABAJOS.filter((x) => !x.necesario && t.includes(x.id)), faltan = TRABAJOS.filter((x) => x.necesario && !t.includes(x.id)), fallos = p.fallosUrgencia.neumatico + p.fallosUrgencia.pastilla;
-  const fila = { id: p.id, fecha: p.fecha, escenario: p.caso, examen: p.examen, duracion_min: min.toFixed(1), exterior_mm: caso.exterior, centro_mm: caso.centro, interior_mm: caso.interior, pastilla_mm: caso.pastilla, intentos_foto_neumatico: p.fotos.neumatico, intentos_foto_pastilla: p.fotos.pastilla, fallos_urgencia: fallos, fallos_herramienta: p.fallosHerramienta, ofrecido_eur: ofrecido, necesario_eur: necesario };
-  const c = p.charla; if (c) Object.assign(fila, { ficha: `${c.ficha} ${c.nombre}`, decision: c.decision, motivo: c.motivo, resultado_ideal: c.bueno, confianza: c.confianza.join(' '), criterios: Object.keys(c.criterios).filter((k) => c.criterios[k]).join(' '), secretos: c.secretos.join(' '), consejos: c.consejos, consejos_mostrados: c.mostrados.join(' | '), ensenado: c.ensenado.join(' '), turnos: c.turnos, charla_s: c.segundos, espera_media_s: c.esperas.length ? (c.esperas.reduce((a, b) => a + b, 0) / c.esperas.length / 1000).toFixed(1) : '' });
-  localStorage.setItem(CLAVE_PARTIDAS, JSON.stringify([...JSON.parse(localStorage.getItem(CLAVE_PARTIDAS) || '[]'), fila]));
   return [
     { t: `Duración: ${Math.max(1, Math.round(min))} min. Medidas completas.` },
     { t: `Fotos: ${p.fotos.neumatico + p.fotos.pastilla} intentos para 2 fotos.`, ok: p.fotos.neumatico + p.fotos.pastilla <= 3 },
@@ -500,7 +510,7 @@ export async function entrar(alSalir, seguir = false) {
     apuntar();
   });
   Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); vozJefe?.callar(); mostrador.parar(); devolver(); anims = []; velo.visible = false; if (T) T.grupo.visible = false; fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); vozJefe?.callar(); final.parar(); mostrador.parar(); devolver(); anims = []; velo.visible = false; if (T) T.grupo.visible = false; fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
   // Vía de imagen clásica, la misma que se prueba en el simulador. La nueva (projection layer) es la sospechosa de que la vista quede vacía tras un corte; sin confirmar.
   try { delete XRWebGLBinding.prototype.createProjectionLayer; } catch { /* no existe */ }
   await renderer.xr.setSession(s);
@@ -555,10 +565,10 @@ function fotograma(t, marco) {
   } else if (T && fase) {
     orientarReflejos(T);
     if (fase === 'nacer') { nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir(alNacer); if (alNacer !== 'orden') avisar('Seguimos donde lo dejaste.', 'bien'); } }
-    T.marta.cada(dt); if (fase === 'charla') mostrador.cada(dt, cabeza, pose && new THREE.Quaternion().copy(pose.transform.orientation)); else if (cabeza) T.marta.mirar(cabeza); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); asomar(p); velo.position.copy(cabeza); }
+    T.marta.cada(dt); if (['charla', 'firma', 'cuestionario'].includes(fase)) mostrador.cada(dt, cabeza, pose && new THREE.Quaternion().copy(pose.transform.orientation)); else if (cabeza) T.marta.mirar(cabeza); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); asomar(p); velo.position.copy(cabeza); }
     const o = otra();
     inclActual += ((fase.startsWith('foto') ? inclFoto : inclinacion) - inclActual) * Math.min(1, dt * 6); // en las fotos la tablet se pone vertical
-    if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclActual)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); if (fase === 'charla') mostrador.girar(dt, o, cabeza); }
+    if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclActual)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); if (fase === 'charla' || fase === 'firma') mostrador.girar(dt, o, cabeza); }
     if (fase !== 'nacer') {
       const b = buena(); let toca = null;
       if (b && !sujeto && tablet.grupo.visible) toca = tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)); else { tablet.punto = null; if (tablet.sobre) { tablet.sobre = null; tablet.sucia = true; } }
@@ -566,6 +576,8 @@ function fotograma(t, marco) {
       const o2 = b && !toca ? buscar(b) : null; if (o2 !== senalado && o2?.grupo !== senalado?.grupo) { if (senalado) senalado.malla.material.emissive.set('#000'); if (o2) vibrar(b, 0.2, 20); } senalado = o2;
       if (o2 && !sujeto?.rueda) { rayo.visible = true; rayo.geometry.setFromPoints([b.posicion, wp(o2.grupo)]); }
       if (b && sujeto?.tipo) { const q = dondePegar(b, false); if (q) { rayo.visible = true; rayo.geometry.setFromPoints([b.posicion, wp(q === 'pastilla' ? T.freno.punto : T.rueda.grupo)]); } const c = dondePegar(b, true); if (c) mantener(c, dt, () => pegar(c)); else contacto = { id: null, t: 0 }; }
+      if (b && sujeto?.quiz) { const d = final.destino(b, sujeto, false), c = final.destino(b, sujeto, true); if (d) { rayo.visible = true; rayo.geometry.setFromPoints([b.posicion, d.punto]); } if (c) mantener('sitio', dt * 2, () => dejar(sujeto, c)); else contacto = { id: null, t: 0 }; }
+      final.cada(dt, b, escribe);
       T.aro.visible = !!sujeto?.rueda; dejarRueda(); if (pideFoto) { pideFoto = false; hacerFoto(); }
       medir(dt); aflojar(dt); ayudar(dt);
       const pulso = 0.25 + 0.25 * Math.sin(t / 220); for (const m of brillos) m.material.emissive.set(C.interfaz).multiplyScalar(sujeto?.malla === m ? 0 : pulso);
@@ -581,4 +593,4 @@ function fotograma(t, marco) {
 escena.add(rayo); rayo.frustumCulled = false;
 
 // Acceso para las pruebas automáticas
-window.juego = { saltar: (f) => ir(f), montar, aroFoto, get viendo() { return viendo; }, get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, mostrador, opciones, fotoSola, THREE, ocio: (s) => { ocio = s; }, fantasma };
+window.juego = { saltar: (f) => ir(f), montar, aroFoto, get viendo() { return viendo; }, get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, mostrador, final, opciones, fotoSola, THREE, ocio: (s) => { ocio = s; }, fantasma };

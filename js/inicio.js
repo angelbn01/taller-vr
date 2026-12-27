@@ -1,14 +1,20 @@
 // Pantalla inicial: opciones y entrada en la sesión.
 import * as THREE from 'three';
-import { entrar, opciones, medida, preparar, nombrePaso, CLAVE_PARTIDAS, CLAVE_CAJA, guardada } from './juego.js';
+import { entrar, opciones, medida, preparar, nombrePaso, CLAVE_CAJA, guardada } from './juego.js';
 import { cargarRecursos, logoApilado } from './taller.js';
 import { estadoMicro, pedirMicro } from './mostrador.js';
+import { enviar, informes, QUIEN } from './informe.js';
+import { cargarGuion, activas, AQUI } from './charla.js';
 import { hayClave, conectar, completarConexion, claveCompartida, saldo } from './ia.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
 const $ = (id) => document.getElementById(id), decir = (t) => { $('estado').textContent = t; };
 for (const k of ['zurdo', 'examen', 'habitacion', 'consejos']) { $(k).checked = opciones[k] = (localStorage.getItem('rodi.' + k) ?? (k === 'habitacion' || k === 'consejos' ? '1' : '0')) === '1'; $(k).onchange = () => { opciones[k] = $(k).checked; localStorage.setItem('rodi.' + k, opciones[k] ? '1' : '0'); }; }
-$('ficha').value = opciones.ficha = Number(localStorage.getItem('rodi.ficha')) || 0; $('ficha').onchange = () => { opciones.ficha = Number($('ficha').value); localStorage.setItem('rodi.ficha', opciones.ficha); };
+// Personajes: los reparte central.html. Aquí solo se elige uno para el modo examen
+cargarGuion().then((G) => { for (const f of activas(G)) $('ficha').add(new Option(f.nombre, f.n)); $('ficha').value = opciones.ficha = Number(localStorage.getItem('rodi.ficha')) || 0; if ($('ficha').selectedIndex < 0) $('ficha').value = opciones.ficha = 0; $('propios').hidden = !localStorage.getItem(AQUI); }).catch(() => {});
+$('originales').onclick = () => { localStorage.removeItem(AQUI); location.reload(); };
+$('quien').value = localStorage.getItem(QUIEN) || ''; $('quien').oninput = () => localStorage.setItem(QUIEN, $('quien').value.trim());
+$('ficha').onchange = () => { opciones.ficha = Number($('ficha').value); localStorage.setItem('rodi.ficha', opciones.ficha); };
 const verFicha = () => { $('cualFicha').hidden = !$('examen').checked; }; $('examen').addEventListener('change', verFicha); verFicha();
 // La voz de Marta: conexión con OpenRouter y permiso del micrófono
 async function verMarta() {
@@ -35,9 +41,10 @@ async function empezar(seguir = false) {
   }
 }
 function fin() { // al volver a la página
-  document.getElementById('ayuda')?.remove(); ofrecer();
+  contar();  document.getElementById('ayuda')?.remove(); ofrecer();
   decir(medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.');
 }
+const contar = () => { const n = informes().length; $('hechas').textContent = n ? `${n} ${n === 1 ? 'partida guardada' : 'partidas guardadas'} en este aparato.` : ''; }; contar();
 $('entrar').onclick = () => empezar();
 $('seguir').onclick = () => empezar(true);
 function ofrecer() { const g = guardada(); $('seguir').hidden = !g; if (g) $('seguir').textContent = `Continuar en: ${nombrePaso(g)}`; $('entrar').textContent = g ? 'Empezar de nuevo' : 'Entrar en el taller'; $('entrar').className = g ? 'sec' : ''; }
@@ -48,12 +55,7 @@ $('ordenador').onclick = async () => {
   const a = Object.assign(document.createElement('div'), { id: 'ayuda', textContent: AYUDA_ORDENADOR }); document.body.append(a);
   await empezar();
 };
-$('csv').onclick = () => {
-  const f = JSON.parse(localStorage.getItem(CLAVE_PARTIDAS) || '[]'); if (!f.length) return decir('Todavía no hay partidas terminadas.');
-  const c = [...new Set(f.flatMap(Object.keys))], csv = '\ufeff' + [c, ...f.map((x) => c.map((k) => String(x[k] ?? '').replace(/[;\r\n]+/g, ',')))].map((l) => l.join(';')).join('\r\n');
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'rodi_partidas.csv' }); a.click(); URL.revokeObjectURL(a.href);
-};
-localStorage.removeItem('rodi.zona'); // de la versión anterior
+enviar(); // informes que se quedaron sin red
 window.webLista = true; const aviso = sessionStorage.getItem('rodi.aviso'); sessionStorage.removeItem('rodi.aviso');
 decir('Preparando el taller…');
 setTimeout(() => preparar().catch(() => {}).finally(() => { // deja que se pinte la página antes del trabajo gordo

@@ -13,7 +13,7 @@ const cilZ = (r, h, n = 16, r2 = r, abierto = false) => cil(r, h, n, r2, abierto
 export const lambert = (color, extra) => new THREE.MeshLambertMaterial({ color, ...extra });
 
 // Junta muchas piezas en una sola malla con color por vértice: una llamada de dibujo.
-class Mezcla {
+export class Mezcla {
   constructor() { this.p = []; this.n = []; this.c = []; }
   add(geo, color, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();

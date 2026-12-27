@@ -2,14 +2,14 @@
 import * as THREE from 'three';
 import { IA } from './config.js';
 import { hayClave, transcribir, locutor, valorar } from './ia.js';
-import { Charla, cargarGuion, MINUTOS } from './charla.js';
+import { Charla, cargarGuion, COMPRUEBA, MINUTOS } from './charla.js';
 import { VOZ_MARTA, CONSEJO_CADA, ATASCO, ATASCOS, PIEZA_NUEVA, TRABAJOS, LIMITE_LEGAL, JEFE, DECISIONES, NOMBRE_CRITERIO } from './contenido.js';
 import { audio, cargarVoz, callar, sonido } from './sonido.js';
 
 const V = THREE.Vector3, mm = (x) => x.toString().replace('.', ',');
 const ORIGEN = [3.7, 1.55], DISTANCIA = 1.25; // dónde está Marta en el taller y a qué distancia del centro de la zona se pone
 const RUIDO = /subt[ií]tul|amara\.org|gracias por ver|suscr[ií]b/i; // lo que el transcriptor se inventa cuando hay silencio
-const FIJAS = ['no_oido', 'tiempo', 'mmm', 'a_ver', 'hola_1', 'hola_2', 'hola_3', 'hola_4', 'hola_5'];
+const FIJAS = Object.keys(VOZ_MARTA);
 
 // Antes de entrar: el permiso del micrófono se pide una vez en la página, para que no salte en plena partida.
 export const pedirMicro = async () => { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); };
@@ -26,16 +26,18 @@ export class Mostrador {
 
   // ---------- Escena ----------
   empezar({ T, zona, partida, caso, ficha }) {
-    this.parar(); Object.assign(this, { T, zona, partida, caso, ficha, estado: 'telon', reloj: 0, montado: false, charla: null, fallos: 0 });
-    this.tablet.poner({ estado: 'antes', ver: null, clave: hayClave(), aviso: null });
+    this.parar(); Object.assign(this, { T, zona, partida, caso, ficha, montado: false, charla: null, fallos: 0, firmando: false, mostrando: 0 });
+    this.tablet.poner({ estado: 'antes', ver: null, clave: hayClave(), aviso: null }); this.fundir(() => this.colocar(), () => this.poner('antes'));
   }
+  situar(x) { this.parar(); Object.assign(this, x, { fallos: 0, mostrando: 0 }); this.colocar(); } // al continuar una partida ya pasada la charla
+  fundir(medio, fin) { Object.assign(this, { estado: 'telon', reloj: 0, alMedio: medio, alFin: fin }); } // fundido a negro, cambio de sitio y vuelta
   colocar() { // el taller gira alrededor de la zona: ahora estás delante del mostrador
     const { T, zona } = this, z = zona.fondo / 2 - DISTANCIA, m = T.marta.grupo; T.mundo.rotation.y = Math.PI / 2; T.mundo.position.set(-ORIGEN[1], 0, z + ORIGEN[0]);
-    m.rotation.y = -Math.PI / 2; T.marta.sentir('neutra'); this.montado = true;
+    m.rotation.y = -Math.PI / 2; m.visible = true; T.marta.sentir('neutra'); this.montado = true;
   }
   parar() { // deja el taller como estaba y cierra el micrófono
-    this.n++; this.voz?.callar(); this.voz = null; this.cortarFija(); this.cerrarMicro(); this.telon.visible = this.piloto.visible = false; this.estado = 'fuera'; this.saliendo = null;
-    if (this.T) { const m = this.T.marta; this.T.mundo.rotation.y = 0; this.T.mundo.position.set(0, 0, 0); m.grupo.rotation.y = -Math.PI / 2 - 0.25; m.sentir('neutra'); m.nivel = 0; m.quiereInclinar = 0; } this.montado = false;
+    this.n++; this.voz?.callar(); this.voz = null; this.cortarFija(); this.cerrarMicro(); this.telon.visible = this.piloto.visible = false; this.estado = 'fuera'; this.saliendo = this.alMedio = null; this.firmando = false;
+    if (this.T) { const m = this.T.marta; this.T.mundo.rotation.y = 0; this.T.mundo.position.set(0, 0, 0); m.grupo.visible = true; m.grupo.rotation.y = -Math.PI / 2 - 0.25; m.sentir('neutra'); m.nivel = 0; m.quiereInclinar = 0; } this.montado = false;
   }
   get activa() { return ['oye', 'graba', 'piensa', 'habla'].includes(this.estado); }
 
@@ -66,8 +68,8 @@ export class Mostrador {
       this.charla = new Charla(G, this.ficha, this.partida.trabajos); Object.assign(this, { tiempo: 0, avisado: false, ensenado: new Set(), ultimoConsejo: -99, consejos: [], esperas: [], pendiente: null, mostrando: 0, silencio: false, atascados: new Set() });
       await this.abrirMicro().catch((e) => { this.sinMicro = true; console.warn('micro', e.name); }); if (n !== this.n) return;
       if (this.sinMicro && !this.corriente) this.avisar('No tengo permiso para usar el micrófono. Sal, pulsa «Activar micrófono» en la página y vuelve a entrar.', 'mal');
-      this.T.marta.sentir(this.ficha === 1 ? 'desconfiada' : this.ficha === 5 ? 'duda' : 'neutra'); if (this.ficha === 2) this.T.marta.hacer('mira_reloj');
-      await this.fijaDe('hola_' + this.ficha); if (n === this.n && this.estado === 'habla') this.poner('oye');
+      const f = this.charla.f, k = Object.keys(VOZ_MARTA).find((x) => x.startsWith('hola_') && VOZ_MARTA[x] === f.hola); this.T.marta.sentir(f.cara); if (f.preocupa.includes('reloj')) this.T.marta.hacer('mira_reloj');
+      if (k) await this.fijaDe(k); else { const v = (this.voz = locutor(IA.voces[0], this.ctx, this.salida)); v.decir(f.hola); await v.fin(); } if (n === this.n && this.estado === 'habla') this.poner('oye');
     } catch (e) { if (n === this.n) { console.warn(e); this.poner('antes'); this.avisar('No he podido cargar a Marta. Inténtalo otra vez.', 'mal'); } }
   }
   pulsar() { // gatillo apretado: a hablar
@@ -81,14 +83,13 @@ export class Mostrador {
   soltar() { if (this.estado === 'graba' && this.grabadora?.state === 'recording') { const g = this.grabadora, n = this.n; setTimeout(() => { if (n === this.n && g.state === 'recording') g.stop(); }, 220); /* un poco más, para no comerse la última palabra */ this.vibrar(0.25, 30); this.T.marta.hacer('asiente'); this.estado = 'cierra'; this.tablet.poner({ estado: 'piensa' }); } }
 
   pantalla() { // lo que hay ahora en la tablet, contado para la IA
-    const v = this.tablet.e.ver, c = this.caso, min = Math.min(c.exterior, c.centro, c.interior), pieza = this.tablet.e.pieza;
+    const v = this.tablet.e.ver, c = this.caso, min = Math.min(c.exterior, c.centro, c.interior);
     const que = {
-      neumatico: `una foto de uno de tus neumáticos por la parte de dentro: ahí casi no queda dibujo, ${mm(min)} milímetros. El mínimo legal es ${mm(LIMITE_LEGAL)}. Por fuera parece que está mejor`,
-      pastilla: `una foto de la pastilla de freno de tu coche: queda una capa muy fina, ${mm(c.pastilla)} milímetros`,
-      comparar: pieza === 'neumatico' ? `dos fotos juntas: tu neumático, muy liso por dentro, ${mm(min)} milímetros, y uno nuevo, de ${PIEZA_NUEVA.neumatico}` : `dos fotos juntas: tu pastilla de freno, de ${mm(c.pastilla)} milímetros, y una nueva, de ${PIEZA_NUEVA.pastilla}. La tuya está casi acabada`,
+      neumatico: `dos fotos juntas: uno de tus neumáticos por la parte de dentro, muy liso, ${mm(min)} milímetros, y uno nuevo, de ${PIEZA_NUEVA.neumatico}. El mínimo legal es ${mm(LIMITE_LEGAL)}. Por fuera el tuyo parece que está mejor`,
+      pastilla: `dos fotos juntas: tu pastilla de freno, de ${mm(c.pastilla)} milímetros, y una nueva, de ${PIEZA_NUEVA.pastilla}. La tuya está casi acabada`,
       precio: `el presupuesto: ${TRABAJOS.filter((t) => this.partida.trabajos.includes(t.id)).map((t) => `${t.nombre} ${t.precio} euros`).join(', ')}. Total ${TRABAJOS.filter((t) => this.partida.trabajos.includes(t.id)).reduce((s, t) => s + t.precio, 0)} euros`,
     }[v];
-    return que ? { id: v === 'comparar' ? 'comparar_' + pieza : v, que, prueba: v !== 'precio', ve: this.mostrando > 0.3 } : null;
+    return que ? { id: v, que, prueba: v !== 'precio', ve: this.mostrando > 0.3 } : null;
   }
   // entra audio (blob), texto (pruebas) o nada (solo enseña la tablet, o se acaba el tiempo)
   async procesar({ blob, texto = '', t0 = performance.now(), cierre = false }) {
@@ -116,15 +117,18 @@ export class Mostrador {
   async seAcabaElTiempo() { const n = this.n; this.avisado = true; this.poner('habla'); this.T.marta.hacer('mira_reloj'); await this.fijaDe('tiempo'); if (n === this.n && this.estado === 'habla') this.poner('oye'); this.margen = 15; }
   acabar() {
     const c = this.charla; this.estado = 'despide'; this.cerrarMicro(); this.saliendo = c.decision === 'se_va' ? 0.8 : 1.6;
-    this.partida.charla = { ficha: c.f.n, nombre: c.f.nombre, bueno: c.f.bueno, maximo: c.f.maximo, decision: c.decision, motivo: c.motivo, criterios: c.criterios, confianza: c.curva, secretos: [...c.secretos], totalSecretos: Object.keys(c.f.secretos).length, segundos: Math.round(this.tiempo), turnos: c.turnos, ensenado: [...this.ensenado], consejos: this.opciones.consejos && !this.opciones.examen, mostrados: this.consejos, esperas: this.esperas };
-    const total = `Situación de Marta: ${c.f.situacion}\nLo que solo contaba si le preguntaban: ${Object.values(c.f.secretos).join(' ')}\nMáximo que podía gastar: ${c.f.maximo} euros. Lo mejor que se podía conseguir: ${DECISIONES[c.f.bueno]}.\nResultado: ${DECISIONES[c.decision]}. Motivo de Marta: ${c.motivo}\nCriterios conseguidos: ${Object.entries(c.criterios).filter(([, v]) => v).map(([k]) => NOMBRE_CRITERIO[k]).join(', ') || 'ninguno'}.\nLe enseñó en la tablet: ${[...this.ensenado].join(', ') || 'nada'}.\n\nCONVERSACIÓN\n${c.lineas.map((l) => `${l.quien}: ${l.t}`).join('\n')}`;
-    this.partida.valora = c.turnos ? valorar(JEFE, total).catch((e) => { console.warn('valoración:', e.message); return null; }) : Promise.resolve(null);
+    this.partida.charla = { ficha: c.f.n, nombre: c.f.nombre, preocupa: c.f.preocupa, bueno: c.f.bueno, maximo: c.f.maximo, decision: c.decision, motivo: c.motivo, criterios: c.criterios, confianza: c.curva, lineas: c.lineas, secretos: [...c.secretos], totalSecretos: Object.keys(c.f.secretos).length, segundos: Math.round(this.tiempo), turnos: c.turnos, ensenado: [...this.ensenado], consejos: this.opciones.consejos && !this.opciones.examen, mostrados: this.consejos, esperas: this.esperas };
+    // Los puntos que el juego sabe seguro no se le preguntan a la IA; el resto los juzga leyendo la charla
+    const P = (this.partida.charla.puntos = c.puntos.map((p) => ({ texto: p.texto, peso: p.peso, quien: p.quien, resultado: p.quien === 'ia' ? null : c.comprobar(p.quien) ? 'si' : 'no', prueba: p.quien === 'ia' ? '' : COMPRUEBA[p.quien] }))), suyos = P.filter((p) => p.quien === 'ia');
+    const total = `Situación de Marta: ${c.f.situacion}\nLo que solo contaba si le preguntaban: ${Object.values(c.f.secretos).join(' ')}\nMáximo que podía gastar: ${c.f.maximo} euros. Lo mejor que se podía conseguir: ${DECISIONES[c.f.bueno]}.\nResultado: ${DECISIONES[c.decision]}. Motivo de Marta: ${c.motivo}\nCriterios conseguidos: ${Object.entries(c.criterios).filter(([, v]) => v).map(([k]) => NOMBRE_CRITERIO[k]).join(', ') || 'ninguno'}.\nEl juego ha comprobado: ${c.foto ? 'le enseñó fotos' : 'no le enseñó ninguna foto'}${c.foto && c.precio ? (c.foto <= c.precio ? ', antes de hablar del precio' : ', pero después de hablar del precio') : ''}; ${c.precio ? 'le dijo o enseñó el precio' : 'no le dijo el precio'}.${c.f.preguntas.some((p) => p.r) ? `\nCómo se espera que responda a sus preguntas:\n${c.f.preguntas.filter((p) => p.r).map((p) => `- «${p.q}»: ${p.r}`).join('\n')}` : ''}\n\nCONVERSACIÓN\n${c.relato()}\n\nPUNTOS QUE EVALÚA CENTRAL\n${suyos.map((p, i) => `${i + 1}. ${p.texto}`).join('\n') || '(ninguno: devuelve la lista vacía)'}`;
+    const plano = (t) => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, '').replace(/ +/g, ' ').trim(), dicho = plano(c.lineas.filter((l) => l.quien === 'Mecánico').map((l) => l.t).join(' ')), real = (t) => (t && dicho.includes(plano(t)) ? t : ''); // solo se citan frases que de verdad se dijeron
+    const yo = this.partida; yo.valora = (c.turnos ? valorar(JEFE, total) : Promise.resolve(null)).then((v) => { if (!v) return null; for (const r of v.puntos) if (suyos[r.n - 1]) Object.assign(suyos[r.n - 1], { resultado: r.resultado, prueba: r.prueba }); v.funciono = real(v.funciono); v.dijiste = real(v.dijiste); delete v.puntos; return v; }).catch((e) => { console.warn('valoración:', e.message); return null; }).then((v) => (yo.valorado = v));
   }
   salir() { this.partida.charla ??= null; this.alTerminar(); }
 
   // Dar la vuelta a una tablet con un mando en la mano es incómodo: basta con estirar el brazo hacia Marta o girar la muñeca
   girar(dt, mano, cabeza) {
-    const g = this.tablet.grupo, puede = this.activa && this.tablet.e.ver && this.montado && cabeza; let quiere = false;
+    const g = this.tablet.grupo, puede = (this.activa || this.firmando) && this.tablet.e.ver && this.montado && cabeza; let quiere = false;
     if (puede) {
       const boca = this.T.marta.grupo.localToWorld(new V(0, 1.42, 0.1)), alla = boca.clone().sub(cabeza).setY(0).normalize(), lejos = mano.posicion.clone().sub(cabeza).dot(alla), muneca = Math.abs(new V(1, 0, 0).applyQuaternion(mano.grupo.quaternion).y);
       quiere = this.vuelta ? lejos > 0.42 || muneca > 0.55 : lejos > 0.5 || muneca > 0.8; this.hacia = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(boca, g.position, new V(0, 1, 0)));
@@ -134,10 +138,10 @@ export class Mostrador {
 
   // ---------- Cada fotograma ----------
   cada(dt, cabeza, giro) {
-    this.reloj += dt; const { T, tablet } = this; if (!T || this.estado === 'fuera') return;
-    if (this.estado === 'telon') { // fundido a negro, cambio de sitio y vuelta
-      const t = this.reloj, k = t < 0.5 ? t / 0.5 : t < 0.8 ? 1 : 1 - (t - 0.8) / 0.7; if (t > 0.55 && !this.montado) this.colocar();
-      this.telon.visible = k > 0; this.telon.material.opacity = Math.min(1, k); if (cabeza) this.telon.position.copy(cabeza); if (t > 1.5) { this.telon.visible = false; this.poner('antes'); } return;
+    this.reloj += dt; if (cabeza) this.cabeza = cabeza; const { T, tablet } = this; if (!T || this.estado === 'fuera') return;
+    if (this.estado === 'telon') {
+      const t = this.reloj, k = t < 0.5 ? t / 0.5 : t < 0.8 ? 1 : 1 - (t - 0.8) / 0.7; if (t > 0.55 && this.alMedio) { const f = this.alMedio; this.alMedio = null; f(); }
+      this.telon.visible = k > 0; this.telon.material.opacity = Math.min(1, k); if (cabeza) this.telon.position.copy(cabeza); if (t > 1.5) { this.telon.visible = false; this.alFin(); } return;
     }
     const m = T.marta, boca = m.grupo.localToWorld(new V(0, 1.45, 0.12));
     if (cabeza) { // se gira hacia ti si te mueves mucho

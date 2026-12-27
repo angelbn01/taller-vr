@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Central · La clienta que no se fía</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Montserrat;font-weight:700;src:url(fuentes/montserrat-latin-700-normal.woff2)}
+@font-face{font-family:Montserrat;font-weight:800;src:url(fuentes/montserrat-latin-800-normal.woff2)}
+@font-face{font-family:Inter;font-weight:400;src:url(fuentes/inter-latin-400-normal.woff2)}
+@font-face{font-family:Inter;font-weight:600;src:url(fuentes/inter-latin-600-normal.woff2)}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#eef0f2;color:#1e1f22;font:16px/1.5 Inter,sans-serif}
+header{background:#1e1f22;color:#fff;border-bottom:6px solid #fdd303;padding:16px 28px 0;display:flex;flex-wrap:wrap;gap:8px 32px;align-items:end}
+header h1{font:800 22px/1.2 Montserrat;margin:0 0 14px}header a{color:#fff;margin:0 0 14px auto}
+nav{display:flex;gap:4px;flex-wrap:wrap}nav button{background:none;color:#fff;border:0;border-radius:8px 8px 0 0;padding:12px 18px;font:700 16px Montserrat}nav button[aria-selected=true]{background:#fdd303;color:#1e1f22}
+main{max-width:1240px;margin:auto;padding:24px 28px 120px}
+h2{font:700 24px Montserrat;margin:0 0 6px}h3{font:700 17px Montserrat;margin:26px 0 4px}p{margin:4px 0 12px;max-width:70ch}.gris{color:#5d6268}
+button{font:600 16px Inter;background:#fff;color:#1e1f22;border:1px solid #b4b9be;border-radius:8px;padding:10px 16px;cursor:pointer}button:hover{border-color:#1e1f22}button.si{background:#f6c400;border-color:#f6c400;font-weight:600}button.nada{border-color:transparent;background:none;padding:8px 10px}button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid #1e1f22;outline-offset:2px}
+input[type=text],input[type=number],input[type=password],textarea,select{font:16px/1.45 Inter,sans-serif;width:100%;padding:10px 12px;border:1px solid #b4b9be;border-radius:8px;background:#fff;color:inherit}textarea{resize:vertical;min-height:76px;field-sizing:content}
+.dos{display:grid;grid-template-columns:250px minmax(0,1fr);gap:28px;align-items:start}.tres{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;align-items:start}
+.lista{display:grid;gap:8px}.lista button{text-align:left;display:flex;justify-content:space-between;gap:8px;padding:12px 14px}.lista button[aria-current=true]{background:#1e1f22;color:#fff;border-color:#1e1f22}.lista small{opacity:.75}
+.fila{display:flex;gap:10px;align-items:start;margin:8px 0}.fila>*{min-width:0}.fila .crece{flex:1}.par{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chips label{background:#fff;border:1px solid #b4b9be;border-radius:99px;padding:8px 14px;cursor:pointer}.chips label:has(:checked){background:#f6c400;border-color:#f6c400}.chips input{margin:0 6px 0 0}
+input[type=range]{width:100%;accent-color:#1e1f22}
+.prueba{background:#fff;border-radius:12px;padding:18px;position:sticky;top:16px;max-height:calc(100vh - 110px);display:flex;flex-direction:column}
+.hilo{flex:1;overflow:auto;min-height:220px;display:flex;flex-direction:column;gap:8px;margin:10px 0}.hilo p{margin:0;padding:9px 13px;border-radius:12px;max-width:88%;background:#eef0f2;align-self:start}.hilo p.yo{background:#1e1f22;color:#fff;align-self:end}.hilo p small{display:block;opacity:.75}.hilo p.nota{background:none;padding:2px 0;font-size:14px;color:#5d6268;max-width:100%}
+.barra{height:10px;border-radius:9px;background:#d5d9dd;overflow:hidden}.barra i{display:block;height:100%;background:#1f9d55;transition:width .4s}
+.pie{position:fixed;inset:auto 0 0 0;background:#1e1f22;color:#fff;padding:12px 28px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;z-index:5}.pie span{flex:1;min-width:220px}
+.tabla{overflow-x:auto;background:#fff;border-radius:12px}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}th,td{padding:10px 12px;text-align:left;border-bottom:1px solid #e3e6e9;vertical-align:top}th{font-weight:600;color:#5d6268;white-space:nowrap}tbody tr{cursor:pointer}tbody tr:hover{background:#f7f8f9}
+.cifras{display:flex;flex-wrap:wrap;gap:12px 48px;margin:16px 0 24px}.cifras b{display:block;font:800 34px/1.1 Montserrat}
+.logro{display:grid;grid-template-columns:minmax(0,1fr) 180px 48px;gap:14px;align-items:center;padding:7px 0}
+.punto{display:grid;grid-template-columns:28px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid #e3e6e9}.sig{width:24px;height:24px;border-radius:50%;color:#fff;text-align:center;line-height:24px;font-weight:600;background:#8b9197}.sig.si{background:#1f9d55}.sig.no{background:#d8342b}
+dialog{border:0;border-radius:14px;padding:26px;width:min(980px,94vw);max-height:92vh;overflow:auto}dialog::backdrop{background:rgba(20,21,24,.6)}
+pre{white-space:pre-wrap;background:#fff;border-radius:8px;padding:14px;font:14px/1.5 Inter,sans-serif;max-height:420px;overflow:auto}summary{cursor:pointer;font-weight:600;margin:20px 0 8px}
+@media(max-width:1020px){.tres{grid-template-columns:minmax(0,1fr)}.prueba{position:static;max-height:none}}@media(max-width:720px){.dos,.par{grid-template-columns:minmax(0,1fr)}main,header{padding-left:16px;padding-right:16px}.fila{flex-wrap:wrap}.logro{grid-template-columns:1fr 90px 44px}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=cd084403","./js/central.js":"./js/central.js?v=cd084403","./js/charla.js":"./js/charla.js?v=cd084403","./js/config.js":"./js/config.js?v=cd084403","./js/contenido.js":"./js/contenido.js?v=cd084403","./js/fase0.js":"./js/fase0.js?v=cd084403","./js/final.js":"./js/final.js?v=cd084403","./js/ia.js":"./js/ia.js?v=cd084403","./js/informe.js":"./js/informe.js?v=cd084403","./js/inicio.js":"./js/inicio.js?v=cd084403","./js/juego.js":"./js/juego.js?v=cd084403","./js/marta.js":"./js/marta.js?v=cd084403","./js/mostrador.js":"./js/mostrador.js?v=cd084403","./js/ordenador.js":"./js/ordenador.js?v=cd084403","./js/sonido.js":"./js/sonido.js?v=cd084403","./js/tablet.js":"./js/tablet.js?v=cd084403","./js/taller.js":"./js/taller.js?v=cd084403","./js/zona.js":"./js/zona.js?v=cd084403"}}</script>
+</head>
+<body>
+<header><h1>Central</h1><nav role="tablist"><button role="tab" data-ver="personajes">Personajes</button><button role="tab" data-ver="evaluacion">Qué se evalúa</button><button role="tab" data-ver="resultados">Resultados</button></nav><a href="./">Volver al juego</a></header>
+<main id="cuerpo"><p>Cargando…</p></main>
+<div class="pie" id="pie" hidden><span id="estado" role="status"></span><button id="original">Volver a los publicados</button><button id="cargar">Abrir archivo</button><button id="descargar">Descargar archivo</button><button id="usar">Usar en este aparato</button><button id="publicar" class="si" hidden>Publicar en todas las gafas</button></div>
+<input type="file" id="archivo" hidden>
+<dialog id="ficha"></dialog>
+<script type="module" src="js/central.js?v=cd084403"></script>
+</body></html>
