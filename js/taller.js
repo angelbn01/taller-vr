@@ -96,7 +96,7 @@ export function brillante(extra, cuero = false) {
     Object.assign(s.uniforms, comunes);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + EN_SALA).replace('#include <project_vertex>', '#include <project_vertex>\n' + PONER_SALA);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + LEER_ENV + 'varying vec3 vP, vN, vO;').replace('#include <opaque_fragment>', `{ vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.), v=normalize(vP-vO); float l=dot(vColor.rgb,vec3(.3,.6,.1)), f=pow(1.-clamp(dot(-v,n),0.,1.),4.), metal=smoothstep(.16,.5,l)*(1.-smoothstep(.12,.4,vColor.r-vColor.b));
-      ${cuero ? 'outgoingLight+=conEnv*textureLod(env,reflect(v,n),5.).rgb*(.055+.22*f)*smoothstep(.002,.012,l);' /* siempre difuso: si no, se ven los paneles del techo */ : 'outgoingLight=mix(outgoingLight, textureCube(env,reflect(v,n),1.6).rgb*(.35+.65*l), conEnv*(.45*metal+.16*f));'} }
+      ${cuero ? 'outgoingLight+=conEnv*textureLod(env,reflect(v,n),5.).rgb*(.028+.12*f);' /* siempre difuso: si no, se ven los paneles del techo */ : 'outgoingLight=mix(outgoingLight, textureCube(env,reflect(v,n),1.6).rgb*(.35+.65*l), conEnv*(.45*metal+.16*f));'} }
       #include <opaque_fragment>`);
   };
   m.customProgramCacheKey = () => (cuero ? 'cuero' : 'brillante'); return m;
