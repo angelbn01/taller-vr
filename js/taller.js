@@ -90,16 +90,16 @@ function materialCoche(map, brillo) { // pintura: color por la luz ya calculada,
   });
 }
 // Piezas que se mueven (rueda, freno, herramientas): luz sencilla y brillo solo en lo claro, que es lo metálico.
-export function brillante(extra) {
+export function brillante(extra, cuero = false) {
   const m = lambert('#ffffff', { vertexColors: true, ...extra });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, comunes);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + EN_SALA).replace('#include <project_vertex>', '#include <project_vertex>\n' + PONER_SALA);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + LEER_ENV + 'varying vec3 vP, vN, vO;').replace('#include <opaque_fragment>', `{ vec3 n=normalize(vN)*(gl_FrontFacing?1.:-1.), v=normalize(vP-vO); float l=dot(vColor.rgb,vec3(.3,.6,.1)), f=pow(1.-clamp(dot(-v,n),0.,1.),4.), metal=smoothstep(.16,.5,l)*(1.-smoothstep(.12,.4,vColor.r-vColor.b));
-      outgoingLight=mix(outgoingLight, textureCube(env,reflect(v,n),1.6).rgb*(.35+.65*l), conEnv*(.45*metal+.16*f)); }
+      ${cuero ? 'outgoingLight+=conEnv*textureLod(env,reflect(v,n),5.).rgb*(.055+.22*f)*smoothstep(.002,.012,l);' /* siempre difuso: si no, se ven los paneles del techo */ : 'outgoingLight=mix(outgoingLight, textureCube(env,reflect(v,n),1.6).rgb*(.35+.65*l), conEnv*(.45*metal+.16*f));'} }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => 'brillante'; return m;
+  m.customProgramCacheKey = () => (cuero ? 'cuero' : 'brillante'); return m;
 }
 // Se hace una vez, antes de entrar: una foto de la sala vacía en todas direcciones, para los reflejos.
 export function capturarReflejos(renderer, T) {
@@ -232,10 +232,11 @@ export function etiqueta(id) {
   const g = new THREE.Group(), malla = new THREE.Mesh(caja(0.07, 0.05, 0.004), lambert(COLOR_ETIQUETA[id], { emissive: COLOR_ETIQUETA[id], emissiveIntensity: 0.25 })); g.add(malla);
   return { id, tipo: 'etiqueta', grupo: g, malla };
 }
+let matGuante = null; // las dos manos comparten material
 export function guante(derecha, material) { // dos posturas: mano abierta y agarrando
   const g = new THREE.Group(); g.scale.x = derecha ? 1 : -1; let cerrada = false, mano, puno;
   g.userData.cerrar = (si) => { cerrada = si; if (mano) { mano.visible = !si; puno.visible = si; } };
-  cargarRecursos().then(() => { const mat = material || lambert('#ffffff', { vertexColors: true }); mano = new THREE.Mesh(modelo.mano, mat); puno = new THREE.Mesh(modelo.puno, mat); g.add(mano, puno); g.userData.cerrar(cerrada); }).catch(() => {});
+  cargarRecursos().then(() => { const mat = material || (matGuante ??= brillante({}, true)); mano = new THREE.Mesh(modelo.mano, mat); puno = new THREE.Mesh(modelo.puno, mat); g.add(mano, puno); g.userData.cerrar(cerrada); }).catch(() => {});
   return g;
 }
 
