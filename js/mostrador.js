@@ -135,7 +135,7 @@ export class Mostrador {
     g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '700 36px Montserrat'; g.fillText(titulo, 192, 46); g.font = '800 88px Montserrat'; g.fillText(cambio > 0 ? `+${cambio}` : String(cambio).replace('-', '−'), 192, 154); g.font = '600 26px Inter'; g.fillStyle = '#c9cdd1'; g.fillText('confianza', 192, 198);
     this.marca.material.map.needsUpdate = true; this.marca.visible = true; this.brinco = 0;
   }
-  abrirRepaso(m) { this.n++; this.saliendo = null; this.repaso = { m, c: this.charla.volver(m), luz: 0, fallos: 0 }; this.estado = 'espera'; this.T.marta.sentir(m.confianza < 45 ? 'desconfiada' : 'neutra'); this.rotular('Antes', m.cambio); }
+  abrirRepaso(m) { this.n++; this.saliendo = null; this.repaso = { m, c: this.charla.volver(m), luz: 0, fallos: 0 }; this.estado = 'espera'; this.T.marta.grupo.visible = true; /* en el cuestionario, o si se fue, estaba escondida */ this.T.marta.sentir(m.confianza < 45 ? 'desconfiada' : 'neutra'); this.rotular('Antes', m.cambio); }
   async repasar() { // Marta repite lo que dijo y escucha tu nueva respuesta. Devuelve cómo ha ido, o null si no se hace
     const n = this.n, R = this.repaso; this.montarAudio(); this.poner('habla');
     try { await this.abrirMicro(); } catch (e) { console.warn('micro', e.name); return null; } if (n !== this.n || R.cierra) { this.cerrarMicro(); return null; }
