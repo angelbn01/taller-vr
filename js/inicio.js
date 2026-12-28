@@ -7,6 +7,7 @@ import { enviar, informes, QUIEN, alGuardar, porGuardar } from './informe.js';
 import { cargarGuion, activas, AQUI } from './charla.js';
 import { BUZON } from './contenido.js';
 import { hayClave, conectar, completarConexion, claveCompartida, saldo } from './ia.js';
+import { dibujar } from './tele.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
 const $ = (id) => document.getElementById(id), decir = (t) => { $('estado').textContent = t; };
@@ -33,8 +34,8 @@ const verFicha = () => { $('cualFicha').hidden = !$('examen').checked; }; $('exa
 // La voz de Marta: conexión con OpenRouter y permiso del micrófono
 async function verMarta() {
   const clave = hayClave(), micro = await estadoMicro(); $('conectar').hidden = clave; $('micro').hidden = micro === 'granted';
-  $('marta').textContent = clave && micro === 'granted' ? 'Lista para hablar.' : [!clave && 'Falta conectar con OpenRouter.', micro === 'denied' ? 'El micrófono está bloqueado: permítelo en el candado de la barra de direcciones.' : micro !== 'granted' && 'Falta permitir el micrófono.'].filter(Boolean).join(' ');
-  if (clave) saldo().then(({ queda }) => { if (queda !== null) $('marta').textContent += ` Saldo: ${queda.toFixed(2).replace('.', ',')} $.`; }).catch(() => { $('marta').textContent = 'La conexión con OpenRouter no responde. Revisa el wifi o vuelve a conectarla.'; $('conectar').hidden = claveCompartida(); });
+  $('marta').className = clave && micro === 'granted' ? 'lista' : ''; $('marta').textContent = clave && micro === 'granted' ? 'Lista para hablar.' : [!clave && 'Falta conectar con OpenRouter.', micro === 'denied' ? 'El micrófono está bloqueado: permítelo en el candado de la barra de direcciones.' : micro !== 'granted' && 'Falta permitir el micrófono.'].filter(Boolean).join(' ');
+  if (clave) saldo().then(({ queda }) => { if (queda !== null) $('marta').textContent += ` Saldo: ${queda.toFixed(2).replace('.', ',')} $.`; }).catch(() => { $('marta').className = ''; $('marta').textContent = 'La conexión con OpenRouter no responde. Revisa el wifi o vuelve a conectarla.'; $('conectar').hidden = claveCompartida(); });
 }
 $('conectar').onclick = () => conectar();
 $('micro').onclick = async () => { try { await pedirMicro(); } catch { /* lo cuenta verMarta */ } verMarta(); };
@@ -81,4 +82,9 @@ setTimeout(() => preparar().catch(() => {}).finally(() => { // deja que se pinte
 }), 60);
 const caja = localStorage.getItem(CLAVE_CAJA); // solo queda si la última partida no acabó bien
 if (caja) { const c = JSON.parse(caja); $('caja').hidden = false; $('caja').textContent = `${c.cerrada ? 'En la última partida hubo algún corte' : `La última partida se cortó a las ${c.hora}, en «${c.sitio}»`}. Mándame esto: ${navigator.userAgent.match(/OculusBrowser\/[\d.]+/)?.[0] || ''} · ${c.sitio} · ${c.fps} fps · ${c.geo}/${c.tex} · ${c.mem} MB${c.cortes?.length ? ' · ' + c.cortes.join(', ') : ''}${c.hz ? ` · ${Math.round(c.hz)} Hz` : ''}${c.parones?.length ? ' · parones: ' + c.parones.join(', ') : ''}${c.fallos.length ? ' · ' + c.fallos.join(' | ') : ''}`; } // se queda a la vista hasta la siguiente partida
-cargarRecursos().then(() => { const c = $('logo'); c.width = 1240; c.height = 630; logoApilado(c.getContext('2d'), 0, 0, 188, '#64666c', '#ffffff'); }).catch(() => {});
+cargarRecursos().then(() => { const c = $('logo'); c.width = 1240; c.height = 630; logoApilado(c.getContext('2d'), 0, 0, 188); }).catch(() => {});
+// Los dibujos de la guía solo se mueven mientras se ven, y nunca con las gafas dentro del taller
+{ const L = [...document.querySelectorAll('[data-dibujo]')], quieto = matchMedia('(prefers-reduced-motion:reduce)').matches, pinta = (c, t) => dibujar(c.getContext('2d'), c.dataset.dibujo, t), vistos = new Set(); let id = 0, ultimo = 0;
+  const cada = (t) => { id = 0; if (!vistos.size) return; if (t - ultimo > 32 && !document.getElementById('ayuda')) { ultimo = t; for (const c of vistos) pinta(c, t / 1000); } id = requestAnimationFrame(cada); };
+  for (const c of L) pinta(c, 1.2);
+  if (!quieto) { const o = new IntersectionObserver((E) => { for (const e of E) vistos[e.isIntersecting ? 'add' : 'delete'](e.target); if (vistos.size && !id) id = requestAnimationFrame(cada); }); for (const c of L) o.observe(c); } }

@@ -59,6 +59,15 @@ const DIBUJOS = {
     onda(d, 196, 318, (c - 1.35) / 0.9, 0.24); mando(d, 192, y, 0.86, 0, c > 1.35 && c < 1.9 ? 1 : 0); d.strokeStyle = C.amarillo; d.lineWidth = 11; d.lineCap = d.lineJoin = 'round'; for (const i of [0, 1]) { d.globalAlpha = c < 1.2 ? 0.35 + 0.65 * Math.abs(Math.sin(c * 5 - i)) : 0.2; d.beginPath(); d.moveTo(310, 128 + i * 40); d.lineTo(330, 148 + i * 40); d.lineTo(350, 128 + i * 40); d.stroke(); } d.globalAlpha = 1; },
   punto1: punto(0), punto2: punto(1), punto3: punto(2),
 };
+// Los mismos dibujos, para la página de inicio
+export function dibujar(d, cual, t) {
+  d.clearRect(0, 0, LADO, LADO); d.save();
+  if (cual === 'puntos') DIBUJOS[`punto${1 + (Math.floor(t / 2.8) % 3)}`](d, t);
+  else if (cual === 'centro') { const c = t % 2.4; d.fillStyle = '#33373d'; d.beginPath(); d.ellipse(192, 306, 158, 44, 0, 0, 7); d.fill(); d.strokeStyle = C.amarillo; d.lineWidth = 6; d.setLineDash([16, 14]); d.lineDashOffset = -t * 14; d.stroke(); d.setLineDash([]); onda(d, 192, 306, c / 1.3, 0.28);
+    d.fillStyle = CLARO; d.beginPath(); d.arc(192, 92, 34, 0, 7); d.fill(); d.beginPath(); d.roundRect(152, 134, 80, 100, 30); d.fill(); d.beginPath(); d.roundRect(158, 200, 32, 112, 14); d.roundRect(194, 200, 32, 112, 14); d.fill(); d.fillStyle = C.negro; d.beginPath(); d.roundRect(160, 78, 64, 26, 11); d.fill(); }
+  else DIBUJOS[cual](d, t);
+  d.restore();
+}
 
 // ---------- La pantalla en la gráfica ----------
 const VERT = `varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
