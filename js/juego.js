@@ -1,15 +1,15 @@
 // Zona, taller y revisión (escenas 0 a 8) y paso a la conversación con Marta (escena 9, en mostrador.js). Siempre en primera persona y con las manos.
 import * as THREE from 'three';
 import { COLORES as C } from './config.js';
-import { PIEZA_NUEVA, CASOS, PASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla, DECISIONES, NOMBRE_CRITERIO } from './contenido.js';
+import { PIEZA_NUEVA, CASOS, PASOS, VOZ, INSTRUCCIONES, AYUDA_SEGUNDOS, LIMITE_LEGAL, TRABAJOS, urgenciaNeumatico, urgenciaPastilla, DECISIONES, NOMBRE_CRITERIO, BUZON } from './contenido.js';
 import { Zona } from './zona.js';
 import { cargarRecursos, situarTaller, ajustarTaller, orientarReflejos, capturarReflejos, renovarTaller, piezaNueva, frenoDe, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
 import { Tablet } from './tablet.js';
 import { prepararSonido, hablar, callar, sonido, audio } from './sonido.js';
 import { Mostrador, prepararCharla } from './mostrador.js';
 import { Final } from './final.js';
-import { hacerInforme, archivar, puntuar } from './informe.js';
-import { cargarGuion, activas } from './charla.js';
+import { hacerInforme, archivar, puntuar, guardado, alGuardar } from './informe.js';
+import { cargarGuion, refrescarGuion, activas } from './charla.js';
 import { locutor } from './ia.js';
 import { IA } from './config.js';
 
@@ -168,7 +168,7 @@ function nuevaPartida(mismo) {
   const i = mismo ? CASOS.indexOf(mismo) : elegirCaso(); caso = CASOS[i]; anims = [];
   fabricar(zonaR); renovarTaller(T, caso); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true;
   partida = { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), caso: i + 1, examen: opciones.examen, inicio: performance.now(), medidas: {}, pastilla: null, fotos: { neumatico: 0, pastilla: 0 }, fallosUrgencia: { neumatico: 0, pastilla: 0 }, etiquetas: {}, fallosHerramienta: 0 };
-  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, consejos: opciones.consejos, aviso: null, ver: null, mira: false, salir: false, charla: null, valora: null, firmado: false, pagina: null });
+  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, consejos: opciones.consejos, aviso: null, ver: null, mira: false, salir: false, charla: null, valora: null, firmado: false, pagina: null, guarda: null }); verFichas().then(() => verFichas(refrescarGuion));
   T.rueda.puntos.forEach((p) => { p.visible = false; }); T.freno.anillo.visible = false;
   alNacer = g ? g.fase : 'orden'; if (g) restaurar(g);
   nacer = 0; fase = 'nacer'; tablet.grupo.visible = false; nacimiento(0);
@@ -205,7 +205,7 @@ function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anter
   if (f === 'tornillos' || f === 'rueda') Object.assign(p, { modo: 'texto', titulo: 'Quitar la rueda', instr: INSTRUCCIONES[f], grande: f === 'tornillos' ? `${partida.tuercas?.length || 0} / 5` : '' });
   if (f === 'pastilla') Object.assign(p, { modo: 'texto', titulo: 'Medir la pastilla', instr: INSTRUCCIONES[f], grande: '— mm' });
   tablet.visor.visible = p.modo === 'foto'; if (p.modo === 'foto') tablet.congelar(null);
-  if (f === 'charla') { partida.ficha ??= elegirFicha(); for (const k of ['neumatico', 'pastilla']) if (!retratadas.has(k)) fotoSola(k); mostrador.empezar({ T, zona: zonaR, partida, caso, ficha: partida.ficha }); }
+  if (f === 'charla') { if (!fichas.includes(partida.ficha)) partida.ficha = elegirFicha(); for (const k of ['neumatico', 'pastilla']) if (!retratadas.has(k)) fotoSola(k); mostrador.empezar({ T, zona: zonaR, partida, caso, ficha: partida.ficha }); }
   if (f === 'fin') { p.resumen = cerrar(); terminarCharla(p); }
   tablet.poner(p); if (f === 'firma') final.firmar(partida); if (f === 'cuestionario') { if (mostrador.estado === 'fuera') mostrador.situar({ T, zona: zonaR, partida, caso }); final.preguntar(partida, zonaR); } resaltar(); guardar();
 }
@@ -329,9 +329,9 @@ function fotoSola(k) { // al continuar una partida guardada, las fotos se repite
 // ---------- Marta ----------
 const mostrador = new Mostrador({ escena, tablet, avisar, opciones, vibrar: (f, ms) => vibrar(otra(), f, ms), alTerminar: () => ir(partida.charla ? 'firma' : 'cuestionario') }); let vozJefe = null;
 const final = new Final({ escena, tablet, mostrador, avisar, vibrar: (f, ms) => vibrar(buena(), f, ms), alTerminar: () => ir(fase === 'firma' && !partida.quiz?.length ? 'cuestionario' : 'fin') });
-let fichas = [1]; const verFichas = () => cargarGuion().then((G) => { fichas = activas(G).map((f) => f.n); }).catch(() => {});
+let fichas = [1]; const verFichas = (pide = cargarGuion) => pide().then((G) => { fichas = activas(G).map((f) => f.n); }).catch(() => {});
 function repetirCharla() { // otra charla con la misma Marta, sin repetir la revisión ni el cuestionario
-  callar(); vozJefe?.callar(); vozJefe = null; final.parar(); Object.assign(partida, { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), inicio: performance.now(), charla: null, valora: null, valorado: null, repite: true, pasos: [], errores: [] }); Object.assign(tablet.e, { charla: null, valora: null, firmado: false, pagina: null, salir: false }); ir('charla');
+  callar(); vozJefe?.callar(); vozJefe = null; final.parar(); Object.assign(partida, { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), inicio: performance.now(), charla: null, valora: null, valorado: null, repite: true, pasos: [], errores: [] }); Object.assign(tablet.e, { charla: null, valora: null, firmado: false, pagina: null, salir: false, guarda: null }); ir('charla');
 }
 function elegirFicha() { // la primera partida, siempre la 1; después al azar sin repetir. En modo examen se puede fijar
   if (opciones.examen && fichas.includes(opciones.ficha)) return opciones.ficha;
@@ -340,10 +340,16 @@ function elegirFicha() { // la primera partida, siempre la 1; después al azar s
 }
 function terminarCharla(p) { // la hoja final; la valoración del jefe suele estar lista cuando acaba el cuestionario
   tablet.mostrar(null); final.grupo.visible = false; const c = partida.charla, quien = partida, min = (performance.now() - partida.inicio) / 60000, listo = () => archivar(hacerInforme(quien, caso, min), true);
-  Object.assign(p, { charla: c, pagina: null, valora: quien.valorado || null, valorando: !!c?.turnos && !quien.valorado && !!quien.valora?.then, puntos: puntuar(quien), firmado: !!quien.firmado }); if (!p.valorando) { listo(); return c && quien.valorado ? felicitar(quien.valorado) : null; }
+  Object.assign(p, { charla: c, pagina: null, guarda: BUZON.url ? 'guardando' : null, valora: quien.valorado || null, valorando: !!c?.turnos && !quien.valorado && !!quien.valora?.then, puntos: puntuar(quien), firmado: !!quien.firmado }); if (!p.valorando) { listo(); return c && quien.valorado ? felicitar(quien.valorado) : null; }
   archivar(hacerInforme(quien, caso, min), false);
   quien.valora.then((v) => { listo(); if (partida !== quien || fase !== 'fin') return; tablet.poner({ valora: v, valorando: false, puntos: puntuar(quien) }); if (v) felicitar(v); });
 }
+// En la hoja final: «Guardando resultados…» hasta que Google confirma
+alGuardar(({ enviando }) => {
+  if (fase !== 'fin' || !tablet.e.guarda) return; const g = tablet.e.guarda;
+  if (guardado(partida.id)) { if (g === 'recien' || g === 'si') return; const id = partida.id; tablet.poner({ guarda: 'recien' }); setTimeout(() => { if (partida.id === id && tablet.e.guarda === 'recien') tablet.poner({ guarda: 'si' }); }, 3000); }
+  else if (!enviando && !tablet.e.valorando) tablet.poner({ guarda: 'no' });
+});
 function felicitar(v) { vozJefe = locutor(IA.vozMecanico, audio(), audio().destination); const j = vozJefe; setTimeout(() => { if (vozJefe !== j || fase !== 'fin') return; j.decir(v.bien); j.decir(v.dijiste && v.mejor ? `Una cosa. En vez de: ${v.dijiste}. Prueba: ${v.mejor}` : v.mejorar); j.fin().catch(() => {}); }, 3200); } // después de «Has terminado»
 let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
 

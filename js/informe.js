@@ -35,18 +35,28 @@ export function enPestanas(i) {
     'Revisión': [...pasos].filter(([n]) => n < 8).map(([n, o]) => ({ ...b, Paso: PASOS[n], Segundos: Math.round(o.s), Fallos: o.mal.length, 'Qué falló': [...new Set(o.mal)].join(' / ') })),
   };
 }
-// Se guarda al llegar al final y otra vez cuando llega la valoración; solo entonces se envía.
+// Se guarda al llegar al final y otra vez cuando llega la valoración; solo entonces se envía a la hoja de Google.
+const vivos = new Map(), oyentes = new Set(); // vivos: también en memoria, por si el navegador se queda sin sitio
+const mete = (k, i, max) => { let l = [...leer(k).filter((x) => x.id !== i.id), i].slice(-max); for (;;) try { localStorage.setItem(k, JSON.stringify(l)); return; } catch { if (l.length < 2) return; l = l.slice(1); } }; // sin sitio: se van los más antiguos
+const cola = () => (BUZON.url ? [...leer(PENDIENTES).filter((x) => !vivos.has(x.id)), ...vivos.values()] : []);
+export const porGuardar = () => cola().length, guardado = (id) => !cola().some((x) => x.id === id);
+export const alGuardar = (f) => { oyentes.add(f); }; // avisa al empezar a guardar y al acabar, bien o mal
 export function archivar(i, completo) {
-  const mete = (k, max) => { let l = [...leer(k).filter((x) => x.id !== i.id), i].slice(-max); for (;;) try { localStorage.setItem(k, JSON.stringify(l)); return; } catch { if (l.length < 2) return; l = l.slice(1); } }; // sin sitio: se van los más antiguos
-  mete(INFORMES, 80); if (!BUZON.url) return; i.espera = completo ? 0 : Date.now(); mete(PENDIENTES, 80); if (completo) enviar(); // sin valoración espera un poco: si se cierra la web antes, se envía así la próxima vez
+  mete(INFORMES, i, 80); if (!BUZON.url) return;
+  const j = { ...i, espera: completo ? 0 : Date.now() }; vivos.set(j.id, j); mete(PENDIENTES, j, 80); if (completo) enviar(); // sin valoración espera un poco: si se cierra la web antes, se envía así la próxima vez
 }
-let enviando = null;
-export const enviar = () => (enviando ??= (async () => { // si no hay red, se intenta otra vez al abrir la web
-  if (!BUZON.url) return 0; let n = 0;
-  for (const { espera, ...i } of leer(PENDIENTES)) {
-    if (espera && Date.now() - espera < 120000) continue;
-    const r = await fetch(BUZON.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ que: 'resultado', informe: i, pestanas: enPestanas(i) }), signal: AbortSignal.timeout(45000) });
-    if (!r.ok || !(await r.json()).bien) break; n++; localStorage.setItem(PENDIENTES, JSON.stringify(leer(PENDIENTES).filter((x) => x.id !== i.id)));
-  }
-  return n;
-})().catch((e) => { console.warn('buzón:', e.message); return 0; }).finally(() => { enviando = null; }));
+async function mandar({ espera, ...i }) {
+  const r = await fetch(BUZON.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ que: 'resultado', informe: i, pestanas: enPestanas(i) }), signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`error ${r.status}`); const d = await r.json(); if (!d.bien) console.warn('buzón:', d.error); return !!d.bien;
+}
+let enviando = null, otra = 0;
+const avisa = () => { for (const f of oyentes) f({ enviando: !!enviando, faltan: porGuardar() }); };
+// Un resultado solo sale de la cola cuando Google contesta que lo ha guardado. Si algo falla, se repite solo cada 15 segundos; la hoja descarta los repetidos.
+export const enviar = () => {
+  if (enviando) return enviando; clearTimeout(otra); const vistos = new Set(); let n = 0;
+  const toca = () => cola().find((x) => !vistos.has(x.id) && !(x.espera && Date.now() - x.espera < 120000)); if (!toca()) { if (porGuardar()) otra = setTimeout(enviar, 15000); return Promise.resolve(0); }
+  enviando = (async () => {
+    for (let i; (i = toca()); ) { vistos.add(i.id); if (await mandar(i)) { n++; vivos.delete(i.id); localStorage.setItem(PENDIENTES, JSON.stringify(leer(PENDIENTES).filter((x) => x.id !== i.id))); } }
+  })().catch((e) => { console.warn('buzón:', e.message); }).then(() => { enviando = null; if (porGuardar()) otra = setTimeout(enviar, 15000); avisa(); return n; });
+  avisa(); return enviando;
+};

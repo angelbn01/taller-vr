@@ -51,27 +51,28 @@ export function enFilas(G) {
 // Señales de que un texto no está escrito hablándole a Marta de tú
 export const noEsDeTu = (t) => /(^|[^\p{L}«"])(soy|estoy|tengo|vengo|llego|quiero|necesito|marta (es|está|tiene|llega|viene|quiere)|ella|es una (persona|clienta|mujer|chica)|se va|le (preocupa|molesta) |llega (con|fría|tarde|enfadada)|cobra |confía|está (enfadada|nerviosa|cansada|incómoda))(?=[^\p{L}]|$)/iu.test(String(t).replace(/["«“][^"»”]*["»”]/g, '').replace(/^/, ' '));
 
-// De dónde salen los personajes: los elegidos en este aparato, los del buzón de central (si está puesto) o los publicados con el juego.
+// De dónde salen los personajes: siempre de la hoja de Google, si está puesta. Sin hoja, los elegidos en este aparato o los publicados con el juego.
 // Las reglas comunes son siempre las publicadas: así ningún personaje puede quitar los límites de Marta.
-export const AQUI = 'rodi.personajes', COPIA = 'rodi.personajes.central';
+export const AQUI = 'rodi.personajes';
 const vale = (G) => Object.values(G.fichas).some((f) => f.activa);
-let guion = null; export const olvidarGuion = () => { guion = null; };
+let guion = null, nuevo = null;
 export const publicados = () => fetch('marta.md', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`marta.md: ${r.status}`); return r.text(); }).then(leerGuion);
-async function deCentral() {
-  if (!BUZON.url) return null;
-  const pide = leerHoja().catch(() => null); // si Google tarda, se juega con la última copia y la nueva queda para la próxima
-  return (await Promise.race([pide, new Promise((r) => setTimeout(r, 7000, null))])) || localStorage.getItem(COPIA);
+// Se espera a Google lo que haga falta: tres intentos antes de decir que no se puede
+export async function leerHoja() {
+  for (let k = 1; ; k++) try {
+    const r = await fetch(`${BUZON.url}?que=personajes&t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(25000) }), t = await r.text();
+    if (!r.ok || !t.includes('## Ficha ')) throw new Error('la hoja de Google no contesta o no tiene personajes'); return t;
+  } catch (e) { if (k === 3) throw e; await new Promise((ok) => setTimeout(ok, 1500 * k)); }
 }
-export async function leerHoja() { const r = await fetch(`${BUZON.url}?que=personajes`, { signal: AbortSignal.timeout(30000) }), t = await r.text(); if (!r.ok || !t.includes('## Ficha ')) throw new Error('la hoja no contesta o no tiene personajes'); localStorage.setItem(COPIA, t); return t; }
 async function buscarGuion() {
-  const base = await publicados(); base.origen = 'publicados';
-  for (const [origen, t] of [['aqui', localStorage.getItem(AQUI)], ['central', null]]) {
-    const texto = t || (origen === 'central' && (await deCentral())); if (!texto) continue;
-    const G = leerGuion(texto); if (vale(G)) return { ...G, comun: base.comun, puntos: G.puntos.length ? G.puntos : base.puntos, origen };
-  }
-  return base;
+  const [base, texto] = await Promise.all([publicados(), BUZON.url ? leerHoja() : localStorage.getItem(AQUI)]), G = texto && leerGuion(texto);
+  if (G && vale(G)) return { ...G, comun: base.comun, puntos: G.puntos.length ? G.puntos : base.puntos, origen: BUZON.url ? 'central' : 'aqui' };
+  if (BUZON.url) throw new Error('en la hoja de Google no hay ningún personaje con «Sale en las partidas» en Sí');
+  return { ...base, origen: 'publicados' };
 }
 export const cargarGuion = () => (guion ??= buscarGuion().catch((e) => { guion = null; throw e; }));
+// Al empezar otra partida se vuelve a mirar la hoja, por si central ha cambiado algo. Si falla, sigue lo último que se leyó de ella.
+export const refrescarGuion = () => (nuevo ??= buscarGuion().then((G) => { guion = Promise.resolve(G); return G; }, () => cargarGuion()).finally(() => { nuevo = null; }));
 export const activas = (G) => Object.values(G.fichas).filter((f) => f.activa);
 
 // ---------- La conversación ----------

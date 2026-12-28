@@ -213,7 +213,9 @@ export class Tablet {
   // Ficha final: una hoja de resultado y, con «Ver más», los consejos, lo que se evalúa y la revisión
   _fin() {
     const c = this.e.charla, hojas = ['resultado', ...(c ? ['consejos', 'puntos'] : []), 'revision'], i = Math.max(0, hojas.indexOf(this.e.pagina)); this.siguiente = hojas[(i + 1) % hojas.length];
-    this[`_hoja_${hojas[i]}`](); const n = c && this.e.clave !== false ? 3 : 2, w = (DW - 12 * (n - 1)) / n;
+    const s = this.e.guarda; if (s === 'si' || s === 'no') this.texto(s === 'si' ? '✓ Resultados guardados' : 'Sin conexión: sigo intentando guardar', 960, 50, { t: 24, c: s === 'si' ? '#7ddc9f' : C.interfaz, a: 'right' });
+    this[`_hoja_${hojas[i]}`](); if (s === 'guardando' || s === 'recien') { const x = DX + 212, w = DW - 212, ya = s === 'recien'; this.boton('pagina', i === hojas.length - 1 ? 'Volver' : 'Ver más', DX, 776, 200, 88); this.caja(x, 776, w, 88, ya ? C.verde : C.negro); this.texto(ya ? '✓ Resultados guardados' : 'Guardando resultados…', x + w / 2, ya ? 831 : 816, { t: 30, p: 700, f: 'Montserrat', c: C.blanco, a: 'center' }); if (!ya) this.texto('Espera un momento, no te quites las gafas', x + w / 2, 848, { t: 22, p: 400, c: C.blanco, a: 'center' }); return; }
+    const n = c && this.e.clave !== false ? 3 : 2, w = (DW - 12 * (n - 1)) / n;
     [['pagina', i === hojas.length - 1 ? 'Volver' : 'Ver más'], ...(n === 3 ? [['otra_charla', 'Repetir charla']] : []), ['repetir', 'Otra partida']].forEach(([id, t], k) => { const x = DX + k * (w + 12), s = this.sobre === id; this.caja(x, 776, w, 88, s ? C.negro : k ? C.interfaz : C.blanco); this.texto(t, x + w / 2, 831, { t: 29, p: 700, f: 'Montserrat', c: s ? C.interfaz : C.negro, a: 'center' }); this.botones.push({ id, x, y: 776, w, h: 88 }); });
   }
   _hoja_resultado() {

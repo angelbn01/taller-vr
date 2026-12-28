@@ -14,7 +14,11 @@ function h(tipo, x = {}, ...hijos) {
 let G, base, hoja = null, avisa = null, cual, vista = location.hash.slice(1) || 'personajes';
 const euros = (n) => `${n} €`, total = TRABAJOS.filter((t) => t.necesario).reduce((s, t) => s + t.precio, 0);
 const decir = (t) => { $('estado').textContent = t; };
-let espera; const cambiado = () => { clearTimeout(espera); espera = setTimeout(() => { localStorage.setItem(BORRADOR, escribirGuion(G)); if (hoja) localStorage.setItem(PARTIDA_DE, hoja); decir('Cambios guardados en este navegador. Aún no están en las gafas.'); avisa?.(); }, 300); };
+let espera; const cambiado = () => { clearTimeout(espera); espera = setTimeout(() => { localStorage.setItem(BORRADOR, escribirGuion(G)); if (hoja) localStorage.setItem(PARTIDA_DE, hoja); decir(BUZON.url ? 'Tienes lo que hay en la hoja de Google.' : 'Cambios guardados en este navegador. Aún no están en las gafas.'); verGuardar(); avisa?.(); }, 300); };
+// Con la hoja de Google: ¿lo que hay en pantalla es lo mismo que hay en la hoja?
+const igual = (A, B) => JSON.stringify(enFilas(A)) === JSON.stringify(enFilas(B)), sucio = () => !!BUZON.url && !!hoja && !igual(G, base); let guardando = false;
+function verGuardar() { if (!BUZON.url) return; const s = sucio(); $('publicar').disabled = guardando || !s; $('original').disabled = guardando || !s; $('publicar').textContent = guardando ? 'Guardando…' : 'Guardar cambios'; if (s && !guardando) decir('Tienes cambios sin guardar. Pulsa «Guardar cambios».'); }
+addEventListener('beforeunload', (e) => { if (guardando || (G && sucio())) e.preventDefault(); });
 
 // ---------- Campos ----------
 const campo = (titulo, ayuda, control) => h('section', {}, h('h3', {}, titulo), ayuda && h('p.gris', {}, ayuda), control);
@@ -92,7 +96,7 @@ function verResultados() {
   const T = todos(), L = T.filter((i) => (!filtro.quien || i.quien === filtro.quien) && (!filtro.marta || i.charla?.nombre === filtro.marta)), con = L.filter((i) => i.charla), media = (l, f) => (l.length ? Math.round(l.reduce((s, x) => s + f(x), 0) / l.length) : 0);
   const logros = new Map(); for (const i of con) for (const p of i.charla.puntos || []) if (p.resultado === 'si' || p.resultado === 'no') { const o = logros.get(p.texto) || { si: 0, n: 0 }; o.n++; o.si += p.resultado === 'si'; logros.set(p.texto, o); }
   const cab = [h('h2', {}, 'Resultados'), h('p.gris', {}, BUZON.url ? 'Las partidas de todas las gafas. También están en la hoja de Google, separadas por pestañas.' : 'De momento cada aparato guarda los suyos. Abre esta página en las gafas para verlos, o descarga allí el archivo y ábrelo aquí.'),
-    h('div.fila', {}, BUZON.url && h('button.si', { onclick: traer }, traidos.length ? 'Actualizar' : 'Ver los de todas las gafas'), h('button', { onclick: abrir }, 'Abrir archivo de resultados'), h('button', { disabled: !L.length, onclick: () => bajar('resultados_rodi.json', JSON.stringify(L), 'application/json') }, 'Descargar archivo'), h('button', { disabled: !L.length, onclick: excel }, 'Descargar para Excel'), informes().length > 0 && h('button.nada', { onclick: () => { if (confirm(`¿Borrar los ${informes().length} resultados guardados en este aparato? No se pueden recuperar.`)) { localStorage.removeItem(INFORMES); pintar(); } } }, 'Borrar los de este aparato'))];
+    h('div.fila', {}, BUZON.url && h('button.si', { onclick: traer, disabled: trayendo }, trayendo ? 'Cargando de Google…' : traidos.length ? 'Actualizar' : 'Ver los de todas las gafas'), h('button', { onclick: abrir }, 'Abrir archivo de resultados'), h('button', { disabled: !L.length, onclick: () => bajar('resultados_rodi.json', JSON.stringify(L), 'application/json') }, 'Descargar archivo'), h('button', { disabled: !L.length, onclick: excel }, 'Descargar para Excel'), informes().length > 0 && h('button.nada', { onclick: () => { if (confirm(`¿Borrar los ${informes().length} resultados guardados en este aparato? No se pueden recuperar.`)) { localStorage.removeItem(INFORMES); pintar(); } } }, 'Borrar los de este aparato'))];
   if (!T.length) return cuerpo.replaceChildren(...cab, h('p', {}, 'Todavía no hay partidas terminadas.'));
   const op = (k, vs, t) => { const s = h('select', { 'aria-label': t, onchange: (e) => { filtro[k] = e.target.value; pintar(); } }, h('option', { value: '' }, t), [...new Set(vs.filter(Boolean))].sort().map((v) => h('option', { value: v }, v))); s.value = filtro[k]; return s; };
   cuerpo.replaceChildren(...cab, h('div.fila', {}, h('div', {}, op('quien', T.map((i) => i.quien), 'Todas las personas')), h('div', {}, op('marta', T.map((i) => i.charla?.nombre), 'Todas las Martas'))),
@@ -123,26 +127,42 @@ $('archivo').onchange = async () => { const a = $('archivo').files[0]; if (a) tr
 const abrir = () => pedirArchivo('.json', (t) => { let l; try { l = JSON.parse(t); } catch { throw new Error('Ese archivo no es de resultados.'); } l = (Array.isArray(l) ? l : []).filter(sano); if (!l.length) throw new Error('Ese archivo no tiene resultados.'); traidos.push(...l); pintar(); });
 async function buzon(que, extra = {}) {
   let clave = sessionStorage.getItem('rodi.central'); if (!clave) { clave = prompt('Contraseña de central'); if (!clave) return null; }
-  const r = await (await fetch(BUZON.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ que, clave, ...extra }) })).json(); if (!r.bien) { sessionStorage.removeItem('rodi.central'); throw new Error(r.error || 'El buzón no lo ha aceptado.'); } sessionStorage.setItem('rodi.central', clave); return r;
+  const r = await (await fetch(BUZON.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ que, clave, ...extra }), signal: AbortSignal.timeout(60000) })).json(); if (!r.bien) { if (/contraseña/.test(r.error)) sessionStorage.removeItem('rodi.central'); throw new Error(r.error || 'El buzón no lo ha aceptado.'); } sessionStorage.setItem('rodi.central', clave); return r;
 }
-async function traer() { try { const r = await buzon('resultados'); if (r) { traidos = r.informes; if (vista === 'resultados') pintar(); } } catch (e) { alert(`No se han podido traer: ${e.message}`); } }
+let trayendo = false;
+async function traer() { if (trayendo) return; trayendo = true; const ve = () => { if (vista === 'resultados') pintar(); }; ve(); try { const r = await buzon('resultados'); if (r) traidos = r.informes; } catch (e) { alert(`No se han podido traer: ${e.message}`); } finally { trayendo = false; ve(); } }
 $('cargar').onclick = () => pedirArchivo('.md,.txt', (t) => { const N = leerGuion(t); if (!activas(N).length) throw new Error('Ese archivo no tiene personajes.'); G = { ...N, comun: base.comun, puntos: N.puntos.length ? N.puntos : base.puntos }; cual = null; cambiado(); pintar(); });
 $('descargar').onclick = () => { bajar('marta.md', escribirGuion(G), 'text/markdown'); decir('Descargado: marta.md. Es el archivo que se publica con el juego.'); };
 $('usar').onclick = () => { localStorage.setItem(AQUI, escribirGuion(G)); decir('Listo: el juego usa estos personajes en este aparato.'); };
 for (const k of ['cargar', 'usar']) $(k).hidden = !!BUZON.url; if (BUZON.url) $('original').textContent = 'Descartar mis cambios';
-$('original').onclick = () => { if (!confirm(hoja ? '¿Descartar tus cambios y volver a lo que hay en la hoja de Google?' : '¿Descartar tus cambios y volver a los personajes publicados?')) return; clearTimeout(espera); localStorage.removeItem(BORRADOR); localStorage.removeItem(AQUI); G = structuredClone(base); cual = null; pintar(); decir('Tienes los personajes publicados.'); };
-$('publicar').hidden = !BUZON.url; $('publicar').onclick = async () => { try {
-  const manda = (antes) => buzon('publicar', { ...enFilas(G), antes }); let r = await manda(hoja);
-  if (r?.cambiada) { if (!confirm('Alguien ha cambiado la hoja de Google desde que abriste esta página. ¿La sustituyo por lo que tienes aquí? Si no, copia tus cambios y vuelve a cargar la página.')) return decir('No se ha publicado: la hoja ha cambiado.'); r = await manda(null); }
-  if (!r) return; clearTimeout(espera); hoja = r.texto; base = { ...leerGuion(hoja), comun: base.comun }; for (const k of [BORRADOR, PARTIDA_DE, AQUI]) localStorage.removeItem(k); decir('Guardado en la hoja de Google. Las gafas lo usarán la próxima vez que abran el juego.'); } catch (e) { decir(`No se ha publicado: ${e.message}`); } };
+$('original').onclick = () => { if (!confirm(hoja ? '¿Descartar tus cambios y volver a lo que hay en la hoja de Google?' : '¿Descartar tus cambios y volver a los personajes publicados?')) return; clearTimeout(espera); localStorage.removeItem(BORRADOR); localStorage.removeItem(AQUI); G = structuredClone(base); cual = null; pintar(); decir(hoja ? 'Tienes lo que hay en la hoja de Google.' : 'Tienes los personajes publicados.'); verGuardar(); };
+// Guardar: se bloquea la página, se envía, y se vuelve a leer la hoja para comprobar que está. Hasta entonces no se da por guardado.
+$('publicar').hidden = !BUZON.url; $('publicar').onclick = async () => {
+  if (guardando || !sucio()) return; if (!activas(G).length) return decir('Enciende al menos un personaje («Sale en las partidas») antes de guardar.');
+  const sin = Object.values(G.fichas).find((f) => !f.nombre?.trim()); if (sin) { cual = sin.n; vista = 'personajes'; pintar(); return decir('Hay un personaje sin nombre. Pónselo antes de guardar.'); }
+  guardando = true; cuerpo.inert = true; clearTimeout(espera); localStorage.setItem(BORRADOR, escribirGuion(G)); localStorage.setItem(PARTIDA_DE, hoja); verGuardar(); decir('Guardando en Google. No cierres esta página…'); let final = '';
+  const filas = enFilas(G), mio = (t) => { try { return igual(leerGuion(t), G); } catch { return false; } };
+  try {
+    let r = null, corte = null; try { r = await buzon('publicar', { ...filas, antes: hoja }); if (!r) final = 'No se ha guardado: falta la contraseña de central.'; } catch (e) { if (e.name !== 'TypeError' && e.name !== 'TimeoutError' && e.name !== 'SyntaxError') throw e; corte = e; } // se cortó la conexión: quizá llegó
+    if (r || corte) {
+      let ahora = await leerHoja();
+      if (r?.cambiada && !mio(ahora)) { if (confirm('Alguien ha cambiado la hoja de Google desde que abriste esta página. ¿La sustituyo por lo que tienes aquí?')) { await buzon('publicar', { ...filas, antes: ahora }); ahora = await leerHoja(); } else final = 'No se ha guardado: la hoja ha cambiado. Con «Descartar mis cambios» verás lo que hay ahora.'; hoja = ahora; base = { ...leerGuion(ahora), comun: base.comun }; }
+      if (mio(ahora)) { hoja = ahora; base = { ...leerGuion(ahora), comun: base.comun }; G = structuredClone(base); for (const k of [BORRADOR, PARTIDA_DE, AQUI]) localStorage.removeItem(k); final = `✓ Guardado en Google a las ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}. Las próximas partidas ya lo usan.`; }
+      else final ||= 'No se ha guardado. Tus cambios siguen aquí: vuelve a pulsar «Guardar cambios».';
+    }
+  } catch (e) { final = `No se ha guardado: ${/fetch|network|timed|abort/i.test(e.message) ? 'no hay conexión con Google.' : e.message} Tus cambios siguen aquí.`; }
+  guardando = false; cuerpo.inert = false; pintar(); verGuardar(); decir(final);
+};
 
 function pintar(x) { const s = scrollY; avisa = null; for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', b.dataset.ver === vista); $('pie').hidden = vista === 'resultados'; ({ personajes: verPersonajes, evaluacion: verEvaluacion, resultados: verResultados }[vista] || verPersonajes)(x); scrollTo(0, s); }
-for (const b of document.querySelectorAll('nav button')) b.onclick = () => { vista = b.dataset.ver; history.replaceState(null, '', '#' + vista); pintar(); scrollTo(0, 0); if (vista === 'resultados') solo(); };
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => { vista = b.dataset.ver; history.replaceState(null, '', '#' + vista); if (!G) return; pintar(); scrollTo(0, 0); if (vista === 'resultados') solo(); };
 const solo = () => { if (BUZON.url && !traidos.length && sessionStorage.getItem('rodi.central')) traer(); }; // con la contraseña ya puesta, se traen sin pedirlo
 $('ficha').onclick = (e) => { if (e.target === $('ficha')) $('ficha').close(); };
-try {
-  await completarConexion().catch((e) => alert(e.message)); base = await publicados(); let b = localStorage.getItem(BORRADOR), fallo = '';
-  if (BUZON.url) try { hoja = await leerHoja(); base = { ...leerGuion(hoja), comun: base.comun }; if (b && localStorage.getItem(PARTIDA_DE) !== hoja && confirm('La hoja de Google ha cambiado desde tus últimos cambios en esta página. ¿Uso lo que hay en la hoja? Se perderían los cambios que no publicaste.')) { b = null; localStorage.removeItem(BORRADOR); } } catch (e) { console.warn(e); fallo = 'No he podido leer la hoja de Google. Vuelve a cargar la página antes de publicar.'; }
+async function abrirCentral() { try {
+  cuerpo.replaceChildren(h('p', {}, BUZON.url ? 'Cargando los personajes de Google. Espera un momento…' : 'Cargando…'));
+  await completarConexion().catch((e) => alert(e.message)); base = await publicados(); let b = localStorage.getItem(BORRADOR);
+  if (BUZON.url) { hoja = await leerHoja(); base = { ...leerGuion(hoja), comun: base.comun }; if (b && !igual(leerGuion(b), base) && localStorage.getItem(PARTIDA_DE) !== hoja && confirm('La hoja de Google ha cambiado desde tus últimos cambios en esta página. ¿Uso lo que hay en la hoja? Se perderían los cambios que no guardaste.')) b = null; if (!b) localStorage.removeItem(BORRADOR); }
   G = b ? { ...leerGuion(b), comun: base.comun } : structuredClone(base); if (!Object.keys(G.fichas).length) G = structuredClone(base);
-  decir(fallo || (b ? 'Tienes cambios sin publicar, guardados en este navegador.' : hoja ? 'Tienes los personajes de la hoja de Google.' : 'Tienes los personajes publicados.')); pintar(); if (vista === 'resultados') solo();
-} catch (e) { cuerpo.replaceChildren(h('p', {}, `No se ha podido cargar: ${e.message}`)); }
+  decir(hoja ? 'Tienes lo que hay en la hoja de Google.' : b ? 'Tienes cambios sin publicar, guardados en este navegador.' : 'Tienes los personajes publicados.'); verGuardar(); pintar(); if (vista === 'resultados') solo();
+} catch (e) { console.warn(e); G = undefined; $('pie').hidden = true; cuerpo.replaceChildren(h('p', {}, BUZON.url ? 'No he podido cargar los personajes de Google. Revisa la conexión.' : `No se ha podido cargar: ${e.message}`), h('button.si', { onclick: abrirCentral }, 'Volver a intentarlo')); } }
+await abrirCentral();

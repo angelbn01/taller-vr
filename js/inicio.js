@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { entrar, opciones, medida, preparar, nombrePaso, CLAVE_CAJA, guardada } from './juego.js';
 import { cargarRecursos, logoApilado } from './taller.js';
 import { estadoMicro, pedirMicro } from './mostrador.js';
-import { enviar, informes, QUIEN } from './informe.js';
+import { enviar, informes, QUIEN, alGuardar, porGuardar } from './informe.js';
 import { cargarGuion, activas, AQUI } from './charla.js';
 import { BUZON } from './contenido.js';
 import { hayClave, conectar, completarConexion, claveCompartida, saldo } from './ia.js';
@@ -11,8 +11,20 @@ import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
 const $ = (id) => document.getElementById(id), decir = (t) => { $('estado').textContent = t; };
 for (const k of ['zurdo', 'examen', 'habitacion', 'consejos']) { $(k).checked = opciones[k] = (localStorage.getItem('rodi.' + k) ?? (k === 'habitacion' || k === 'consejos' ? '1' : '0')) === '1'; $(k).onchange = () => { opciones[k] = $(k).checked; localStorage.setItem('rodi.' + k, opciones[k] ? '1' : '0'); }; }
-// Personajes: los reparte central.html. Aquí solo se elige uno para el modo examen
-cargarGuion().then((G) => { for (const f of activas(G)) $('ficha').add(new Option(f.nombre, f.n)); $('ficha').value = opciones.ficha = Number(localStorage.getItem('rodi.ficha')) || 0; if ($('ficha').selectedIndex < 0) $('ficha').value = opciones.ficha = 0; $('propios').hidden = !localStorage.getItem(AQUI); }).catch(() => {});
+// Personajes: los reparte la hoja de Google y no se puede entrar hasta tenerlos. Aquí solo se elige uno para el modo examen
+let hoja = 'cargando'; const google = (t) => { $('google').textContent = t; $('google').hidden = !t; };
+function pedirHoja() {
+  hoja = 'cargando'; ofrecer(); if (BUZON.url) google('Cargando los personajes de Google. Espera un momento…');
+  return cargarGuion().then((G) => { hoja = 'lista'; ponerFichas(G); verGuardado(); }).catch((e) => { console.warn(e); hoja = 'fallo'; google('No he podido cargar los personajes de Google. Revisa el wifi y vuelve a intentarlo.'); }).finally(() => ofrecer());
+}
+// Resultados: se dice cuándo se están guardando y cuándo están guardados
+let hubo = false;
+function verGuardado(s = { faltan: porGuardar() }) {
+  if (hoja !== 'lista' || !BUZON.url) return; hubo ||= s.enviando || s.faltan > 0;
+  google(s.enviando ? 'Guardando resultados en Google. No cierres esta página…' : s.faltan ? `${s.faltan === 1 ? 'Queda 1 resultado' : `Quedan ${s.faltan} resultados`} por guardar en Google. Lo sigo intentando.` : hubo ? 'Resultados guardados en Google.' : 'Personajes de Google cargados.');
+}
+alGuardar(verGuardado); addEventListener('online', () => enviar());
+const ponerFichas = (G) => { for (const f of activas(G)) $('ficha').add(new Option(f.nombre, f.n)); $('ficha').value = opciones.ficha = Number(localStorage.getItem('rodi.ficha')) || 0; if ($('ficha').selectedIndex < 0) $('ficha').value = opciones.ficha = 0; $('propios').hidden = !!BUZON.url || !localStorage.getItem(AQUI); };
 $('originales').onclick = () => { localStorage.removeItem(AQUI); location.reload(); };
 $('quien').value = localStorage.getItem(QUIEN) || ''; $('quien').oninput = () => localStorage.setItem(QUIEN, $('quien').value.trim());
 if (BUZON.url) { $('registro').hidden = false; $('quien').placeholder = 'Por ejemplo, 1234'; }
@@ -34,6 +46,7 @@ async function mirarGafas() {
   if (!si) decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
 }
 async function empezar(seguir = false) {
+  if (hoja === 'fallo') return pedirHoja(); if (hoja !== 'lista') return;
   if (!navigator.xr) return decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
   if (BUZON.url && !opciones.ordenador && !$('quien').value.trim()) { $('quien').focus(); return decir('Escribe arriba tu código, para guardar tu resultado, y vuelve a pulsar.'); }
   decir('Entrando…');
@@ -44,21 +57,22 @@ async function empezar(seguir = false) {
   }
 }
 function fin() { // al volver a la página
-  contar();  document.getElementById('ayuda')?.remove(); ofrecer();
+  contar(); verGuardado(); document.getElementById('ayuda')?.remove(); ofrecer();
   decir(medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.');
 }
 const contar = () => { const n = informes().length; $('hechas').textContent = n ? `${n} ${n === 1 ? 'partida guardada' : 'partidas guardadas'} en este aparato.` : ''; }; contar();
 $('entrar').onclick = () => empezar();
 $('seguir').onclick = () => empezar(true);
-function ofrecer() { const g = guardada(); $('seguir').hidden = !g; if (g) $('seguir').textContent = `Continuar en: ${nombrePaso(g)}`; $('entrar').textContent = g ? 'Empezar de nuevo' : 'Entrar en el taller'; $('entrar').className = g ? 'sec' : ''; }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) ofrecer(); });
+function ofrecer() { const g = guardada(), ya = hoja === 'lista'; $('seguir').hidden = !g || !ya; if (g) $('seguir').textContent = `Continuar en: ${nombrePaso(g)}`; $('entrar').disabled = $('ordenador').disabled = hoja === 'cargando'; $('entrar').textContent = hoja === 'cargando' ? 'Cargando…' : !ya ? 'Volver a intentarlo' : g ? 'Empezar de nuevo' : 'Entrar en el taller'; $('entrar').className = g && ya ? 'sec' : ''; }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { ofrecer(); enviar(); } });
 $('ordenador').onclick = async () => {
+  if (hoja !== 'lista') return empezar();
   const nuevo = !window.gafas, g = await simularGafas(); opciones.ordenador = true;
   if (nuevo) manejarConRaton(g, THREE, () => opciones.zurdo);
   const a = Object.assign(document.createElement('div'), { id: 'ayuda', textContent: AYUDA_ORDENADOR }); document.body.append(a);
   await empezar();
 };
-enviar(); // informes que se quedaron sin red
+pedirHoja(); enviar(); // y los resultados que se quedaron sin red
 window.webLista = true; const aviso = sessionStorage.getItem('rodi.aviso'); sessionStorage.removeItem('rodi.aviso');
 decir('Preparando el taller…');
 setTimeout(() => preparar().catch(() => {}).finally(() => { // deja que se pinte la página antes del trabajo gordo

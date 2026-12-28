@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { IA } from './config.js';
 import { hayClave, transcribir, locutor, valorar } from './ia.js';
-import { Charla, cargarGuion, COMPRUEBA, MINUTOS } from './charla.js';
+import { Charla, cargarGuion, activas, COMPRUEBA, MINUTOS } from './charla.js';
 import { VOZ_MARTA, CONSEJO_CADA, ATASCO, ATASCOS, PIEZA_NUEVA, TRABAJOS, LIMITE_LEGAL, JEFE, DECISIONES, NOMBRE_CRITERIO } from './contenido.js';
 import { audio, cargarVoz, callar, sonido } from './sonido.js';
 
@@ -65,7 +65,7 @@ export class Mostrador {
     if (this.estado !== 'antes') return; const n = this.n; this.poner('habla'); callar();
     try {
       const G = await cargarGuion(); this.montarAudio(); if (n !== this.n) return;
-      this.charla = new Charla(G, this.ficha, this.partida.trabajos); Object.assign(this, { tiempo: 0, avisado: false, ensenado: new Set(), ultimoConsejo: -99, consejos: [], esperas: [], pendiente: null, mostrando: 0, silencio: false, atascados: new Set() });
+      if (!G.fichas[this.ficha]) this.ficha = this.partida.ficha = activas(G)[0].n; this.charla = new Charla(G, this.ficha, this.partida.trabajos); Object.assign(this, { tiempo: 0, avisado: false, ensenado: new Set(), ultimoConsejo: -99, consejos: [], esperas: [], pendiente: null, mostrando: 0, silencio: false, atascados: new Set() });
       await this.abrirMicro().catch((e) => { this.sinMicro = true; console.warn('micro', e.name); }); if (n !== this.n) return;
       if (this.sinMicro && !this.corriente) this.avisar('No tengo permiso para usar el micrófono. Sal, pulsa «Activar micrófono» en la página y vuelve a entrar.', 'mal');
       const f = this.charla.f, k = Object.keys(VOZ_MARTA).find((x) => x.startsWith('hola_') && VOZ_MARTA[x] === f.hola); this.T.marta.sentir(f.cara); if (f.preocupa.includes('reloj')) this.T.marta.hacer('mira_reloj');
