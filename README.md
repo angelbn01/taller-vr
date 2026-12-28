@@ -1,6 +1,6 @@
 <div align="center">
 
-![Dos coches iguales frenan en una calle mojada: el de neumáticos gastados necesita diez metros más](img/readme/portada.jpg)
+![Una mano con guante mide el dibujo del neumático mientras Marta espera en el mostrador](img/readme/principal.jpg)
 
 # La clienta que no se fía
 
