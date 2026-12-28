@@ -194,9 +194,10 @@ function progreso() { ocio = 0; pistaVista = false; pista = null; fantasma.visib
 function acierto(m = buena()) { sonido.bien(); vibrar(m, 0.7, 90); progreso(); }
 function error(voz, texto = VOZ[voz]) {
   if (performance.now() - ultimoError < 2500) return false;
-  ultimoError = performance.now(); sonido.mal(); vibrar(buena(), 0.3, 160); hablar(voz); avisar(texto, 'mal'); return true;
+  ultimoError = performance.now(); (partida.errores ??= []).push({ n: PASO[fase], t: texto }); sonido.mal(); vibrar(buena(), 0.3, 160); hablar(voz); avisar(texto, 'mal'); return true;
 }
 function ir(f, tras = false) { // tras: la voz espera a que acabe la frase anterior
+  { const t = (performance.now() - partida.inicio) / 1000, L = (partida.pasos ??= []), u = L.at(-1); if (u && u.s === undefined) u.s = Math.round(t - u.t); L.push({ n: PASO[f], t: Math.round(t) }); } // cuánto tarda en cada paso
   devolver(); pideFoto = false; fase = f; leer = 0; progreso(); apuntar(); contacto = { id: null, t: 0 };
   const voz = { tornillos: 'quitar', rueda: 'coge_rueda', charla: 'fin', firma: '', cuestionario: '', fin: 'final' }[f] ?? f; if (VOZ[voz]) hablar(voz, tras);
   const p = { paso: PASO[f], modo: f }; if (!tras) p.aviso = null;
@@ -330,7 +331,7 @@ const mostrador = new Mostrador({ escena, tablet, avisar, opciones, vibrar: (f, 
 const final = new Final({ escena, tablet, mostrador, avisar, vibrar: (f, ms) => vibrar(buena(), f, ms), alTerminar: () => ir(fase === 'firma' && !partida.quiz?.length ? 'cuestionario' : 'fin') });
 let fichas = [1]; const verFichas = () => cargarGuion().then((G) => { fichas = activas(G).map((f) => f.n); }).catch(() => {});
 function repetirCharla() { // otra charla con la misma Marta, sin repetir la revisión ni el cuestionario
-  callar(); vozJefe?.callar(); vozJefe = null; final.parar(); Object.assign(partida, { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), inicio: performance.now(), charla: null, valora: null, valorado: null, repite: true }); Object.assign(tablet.e, { charla: null, valora: null, firmado: false, pagina: null, salir: false }); ir('charla');
+  callar(); vozJefe?.callar(); vozJefe = null; final.parar(); Object.assign(partida, { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), inicio: performance.now(), charla: null, valora: null, valorado: null, repite: true, pasos: [], errores: [] }); Object.assign(tablet.e, { charla: null, valora: null, firmado: false, pagina: null, salir: false }); ir('charla');
 }
 function elegirFicha() { // la primera partida, siempre la 1; después al azar sin repetir. En modo examen se puede fijar
   if (opciones.examen && fichas.includes(opciones.ficha)) return opciones.ficha;

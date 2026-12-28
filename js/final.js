@@ -26,6 +26,7 @@ const FABRICA = {
   presupuesto: () => { const k = new Mezcla().add(redonda(0.11, 0.155, 0.005, 0.006), '#2d5f8e', 0, 0.077, -0.003, -0.16).add(caja(0.096, 0.132, 0.0015), '#fbfbf8', 0, 0.072, 0.0015, -0.16).add(redonda(0.04, 0.014, 0.01, 0.004), '#c3c8cc', 0, 0.147, -0.0105, -0.16); const l = (y, x, w, c = '#9aa3ab', h = 0.0045) => k.add(caja(w, h, 0.001), c, x + w / 2, 0.072 + y * 0.987, 0.0026 - y * 0.16, -0.16); l(0.045, -0.04, 0.045, '#2d5f8e', 0.01); for (const y of [0.022, 0.006, -0.01]) { l(y, -0.04, 0.046); l(y, 0.022, 0.018, '#4a4f55'); } l(-0.04, -0.002, 0.042, '#2d5f8e', 0.016); return k.add(cil(0.045, 0.004), '#5b5e63', 0, 0.002, -0.006); },
   sonajero: () => new Mezcla().add(new THREE.TorusGeometry(0.024, 0.006, 12, 30), '#f2b632', 0, 0.03).add(cil(0.0075, 0.05, 16), '#f4f1e8', 0, 0.08).add(bola(0.029, 24), '#4fa3b8', 0, 0.128).add(new THREE.TorusGeometry(0.0292, 0.0036, 8, 36), '#f4f1e8', 0, 0.128, 0, Math.PI / 2).add(bola(0.0075, 12), '#f2b632', 0, 0.128, 0.027).add(bola(0.0075, 12), '#d8566a', 0.02, 0.137, 0.018).add(bola(0.0075, 12), '#d8566a', -0.02, 0.137, 0.018).add(cil(0.012, 0.006, 18), '#f2b632', 0, 0.1),
 };
+const mide = (mm) => `${String(mm).replace('.', ',')} mm`;
 const pastilla = (mm) => new Mezcla().add(redonda(0.116, 0.052, 0.0055, 0.008), '#8f959b', 0, 0.027, -0.00275).add(redonda(0.1, 0.045, mm / 1000, 0.006), '#3a2a22', 0, 0.027, mm / 2000).add(caja(0.0025, 0.046, 0.0004), '#1b1310', 0, 0.027, mm / 1000);
 
 export class Final {
@@ -100,7 +101,7 @@ export class Final {
   seguir() { const g = this.mostrador.T.grupo; this.grupo.position.copy(g.position); this.grupo.quaternion.copy(g.quaternion); this.grupo.updateMatrixWorld(true); }
   siguiente() {
     const id = this.lista[this.partida.quiz.length]; if (!id) { this.q = null; return this.alTerminar(); }
-    for (const [k, p] of Object.entries(this.pruebas)) p.g.visible = k === id; Object.assign(this, { q: id, P: this.pruebas[id], fallos: 0, espera: 0, resuelta: false }); for (const s of this.P.sitios) s.lleno = null;
+    for (const [k, p] of Object.entries(this.pruebas)) p.g.visible = k === id; Object.assign(this, { q: id, P: this.pruebas[id], fallos: 0, mal: [], espera: 0, resuelta: false }); for (const s of this.P.sitios) s.lleno = null;
     this.tablet.poner({ q: id, explica: '', aviso: null, notas: this.partida.quiz.map((x) => x.puntos), cuantas: id === 'q4' ? (this.buenos.length > 1 ? `Hay ${this.buenos.length}.` : 'Solo hay una cosa.') : '' }); hablar(id);
   }
   get juega() { return this.modo === 'quiz' && this.q && !this.resuelta && !this.espera; }
@@ -115,17 +116,17 @@ export class Final {
   }
   soltar(o, d, llevar, volver) { // llevar: anima hasta el sitio; volver: lo devuelve a la mesa
     const cero = () => new V(), recto = () => new THREE.Quaternion(); this.llevar = llevar;
-    if (this.q === 'q1') { if (!o.mala) return this.falla(o, 'q1_mal', volver); o.puesto = true; llevar(o.grupo, d.sitio.punto, new V(0, -0.13, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(1, 0.4, 0.5)), 0.4, () => sonido.posar()); this.acierta(o); if (this.P.cosas.every((x) => !x.mala || x.puesto)) this.completa('q1_bien'); return; }
-    if (this.q === 'q2') { const z = d.local.z, i = this.surcos.reduce((a, s, k) => (Math.abs(s - z) < Math.abs(this.surcos[a] - z) ? k : a), 0); if (i !== 2) return this.falla(o, 'q2_mal', volver); this.clavar(o, d.local, llevar); this.acierta(o); return this.completa('q2_bien'); }
+    if (this.q === 'q1') { if (!o.mala) return this.falla(o, 'q1_mal', volver, mide(PASTILLAS_MESA[+o.id.slice(1)])); o.puesto = true; llevar(o.grupo, d.sitio.punto, new V(0, -0.13, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(1, 0.4, 0.5)), 0.4, () => sonido.posar()); this.acierta(o); if (this.P.cosas.every((x) => !x.mala || x.puesto)) this.completa('q1_bien'); return; }
+    if (this.q === 'q2') { const z = d.local.z, i = this.surcos.reduce((a, s, k) => (Math.abs(s - z) < Math.abs(this.surcos[a] - z) ? k : a), 0); if (i !== 2) return this.falla(o, 'q2_mal', volver, ['Lado de fuera', 'Centro'][i]); this.clavar(o, d.local, llevar); this.acierta(o); return this.completa('q2_bien'); }
     if (this.q === 'q3') { d.sitio.lleno = o; o.puesto = true; llevar(o.grupo, d.sitio.punto, cero(), recto(), 0.25, () => sonido.posar()); this.vibrar(0.4, 40); if (this.P.sitios.every((s) => s.lleno)) { this.espera = 0.5; this.luego = () => this.corregirOrden(volver); } return; }
-    const bien = this.buenos.includes(o.id); if (!bien) return this.falla(o, 'q4_mal', volver); d.sitio.lleno = o; o.puesto = true; llevar(o.grupo, d.sitio.punto, cero(), recto(), 0.3, () => sonido.posar()); this.acierta(o); const quedan = this.buenos.some((k) => !this.P.cosas.find((x) => x.id === k).puesto); if (quedan) { hablar('o_' + o.id); this.avisar(VOZ['o_' + o.id], 'bien'); } else this.completa('o_' + o.id);
+    const bien = this.buenos.includes(o.id); if (!bien) return this.falla(o, 'q4_mal', volver, OBJETOS[o.id]); d.sitio.lleno = o; o.puesto = true; llevar(o.grupo, d.sitio.punto, cero(), recto(), 0.3, () => sonido.posar()); this.acierta(o); const quedan = this.buenos.some((k) => !this.P.cosas.find((x) => x.id === k).puesto); if (quedan) { hablar('o_' + o.id); this.avisar(VOZ['o_' + o.id], 'bien'); } else this.completa('o_' + o.id);
   }
   clavar(o, local, llevar) { const n = new V(local.x, local.y, 0).normalize(); o.puesto = true; llevar(o.grupo, this.gira, new V(n.x * (this.R + 0.008), n.y * (this.R + 0.008), local.z), new THREE.Quaternion().setFromUnitVectors(new V(0, 0, 1), n), 0.2); }
   acierta(o) { sonido.bien(); this.vibrar(0.7, 90); this.iluminar(o, C.verde); }
   iluminar(o, color, s = 1.6) { o.luz = { color, s }; }
-  falla(o, voz, volver) { volver(o); this.iluminar(o, C.rojo); sonido.mal(); this.vibrar(0.4, 160); this.fallos++; if (this.fallos > 1) return this.resolver(); hablar(voz); this.avisar(VOZ[voz], 'mal'); }
+  falla(o, voz, volver, que) { this.mal.push(que); volver(o); this.iluminar(o, C.rojo); sonido.mal(); this.vibrar(0.4, 160); this.fallos++; if (this.fallos > 1) return this.resolver(); hablar(voz); this.avisar(VOZ[voz], 'mal'); }
   corregirOrden(volver) { const mal = this.P.sitios.filter((s) => s.lleno.orden !== s.id); for (const s of this.P.sitios) this.iluminar(s.lleno, mal.includes(s) ? C.rojo : C.verde); if (!mal.length) { sonido.bien(); this.vibrar(0.7, 90); return this.completa('q3_bien'); }
-    sonido.mal(); this.vibrar(0.4, 160); this.fallos++; if (this.fallos < 2) { hablar('q3_mal'); this.avisar(VOZ.q3_mal, 'mal'); } this.espera = 1.3; this.luego = () => { for (const s of mal) { const o = s.lleno; s.lleno = null; o.puesto = false; volver(o); } if (this.fallos > 1) this.resolver(); }; }
+    this.mal.push(this.P.sitios.map((s) => BLOQUES[s.lleno.orden]).join(' → ')); sonido.mal(); this.vibrar(0.4, 160); this.fallos++; if (this.fallos < 2) { hablar('q3_mal'); this.avisar(VOZ.q3_mal, 'mal'); } this.espera = 1.3; this.luego = () => { for (const s of mal) { const o = s.lleno; s.lleno = null; o.puesto = false; volver(o); } if (this.fallos > 1) this.resolver(); }; }
   resolver() { // dos fallos: la prueba se resuelve sola y se explica
     const L = this.llevar, P = this.P, cero = () => new V(), recto = () => new THREE.Quaternion(), libre = () => P.sitios.find((s) => !s.lleno); let voz = this.q + '_bien';
     if (this.q === 'q1') for (const o of P.cosas) if (o.mala && !o.puesto) { o.puesto = true; this.iluminar(o, C.verde); L(o.grupo, P.sitios[0].punto, new V(0, -0.13, 0), recto(), 0.7); }
@@ -134,7 +135,7 @@ export class Final {
     if (this.q === 'q4') for (const k of this.buenos) { const o = P.cosas.find((x) => x.id === k); voz = 'o_' + k; if (o.puesto) continue; const s = libre(); s.lleno = o; o.puesto = true; this.iluminar(o, C.verde); L(o.grupo, s.punto, cero(), recto(), 0.7); }
     hablar('q_solucion'); this.completa(voz, true);
   }
-  completa(voz, tras = false) { const puntos = [5, 3, 0][Math.min(2, this.fallos)]; this.resuelta = true; this.partida.quiz.push({ id: this.q, puntos, fallos: this.fallos }); hablar(voz, tras); this.tablet.poner({ explica: VOZ[voz], aviso: null, notas: this.partida.quiz.map((x) => x.puntos) }); this.espera = tras ? 6.5 : 4.2 + VOZ[voz].length * 0.02; this.luego = () => this.siguiente(); }
+  completa(voz, tras = false) { const puntos = [5, 3, 0][Math.min(2, this.fallos)]; this.resuelta = true; this.partida.quiz.push({ id: this.q, puntos, fallos: this.fallos, mal: this.mal, buena: { q1: PASTILLAS_MESA.filter((x) => x < UMBRAL).map(mide).join(' y '), q2: 'Lado de dentro', q3: BLOQUES.join(' → '), q4: this.buenos.map((k) => OBJETOS[k]).join(' y ') }[this.q] }); hablar(voz, tras); this.tablet.poner({ explica: VOZ[voz], aviso: null, notas: this.partida.quiz.map((x) => x.puntos) }); this.espera = tras ? 6.5 : 4.2 + VOZ[voz].length * 0.02; this.luego = () => this.siguiente(); }
 
   parar() { this.n++; this.modo = this.q = this.f = null; this.espera = 0; this.luego = null; this.grupo.visible = false; if (this.lapiz) this.lapiz.visible = false; this.mostrador.firmando = false; this.tablet.papel.visible = false; }
 

@@ -5,6 +5,7 @@ import { cargarRecursos, logoApilado } from './taller.js';
 import { estadoMicro, pedirMicro } from './mostrador.js';
 import { enviar, informes, QUIEN } from './informe.js';
 import { cargarGuion, activas, AQUI } from './charla.js';
+import { BUZON } from './contenido.js';
 import { hayClave, conectar, completarConexion, claveCompartida, saldo } from './ia.js';
 import { simularGafas, manejarConRaton, AYUDA_ORDENADOR } from './ordenador.js';
 
@@ -14,6 +15,7 @@ for (const k of ['zurdo', 'examen', 'habitacion', 'consejos']) { $(k).checked = 
 cargarGuion().then((G) => { for (const f of activas(G)) $('ficha').add(new Option(f.nombre, f.n)); $('ficha').value = opciones.ficha = Number(localStorage.getItem('rodi.ficha')) || 0; if ($('ficha').selectedIndex < 0) $('ficha').value = opciones.ficha = 0; $('propios').hidden = !localStorage.getItem(AQUI); }).catch(() => {});
 $('originales').onclick = () => { localStorage.removeItem(AQUI); location.reload(); };
 $('quien').value = localStorage.getItem(QUIEN) || ''; $('quien').oninput = () => localStorage.setItem(QUIEN, $('quien').value.trim());
+if (BUZON.url) { $('registro').hidden = false; $('quien').placeholder = 'Por ejemplo, 1234'; }
 $('ficha').onchange = () => { opciones.ficha = Number($('ficha').value); localStorage.setItem('rodi.ficha', opciones.ficha); };
 const verFicha = () => { $('cualFicha').hidden = !$('examen').checked; }; $('examen').addEventListener('change', verFicha); verFicha();
 // La voz de Marta: conexión con OpenRouter y permiso del micrófono
@@ -33,6 +35,7 @@ async function mirarGafas() {
 }
 async function empezar(seguir = false) {
   if (!navigator.xr) return decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
+  if (BUZON.url && !opciones.ordenador && !$('quien').value.trim()) { $('quien').focus(); return decir('Escribe arriba tu código, para guardar tu resultado, y vuelve a pulsar.'); }
   decir('Entrando…');
   try { await entrar(fin, seguir); decir(''); } catch (e) {
     if (e.name === 'InvalidStateError') return location.reload(); // el navegador aún tiene otra sesión abierta

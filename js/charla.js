@@ -1,9 +1,10 @@
 // Las reglas de la conversación, sin gráficos ni sonido: personajes de marta.md, confianza, criterios, qué puede decidir Marta y qué se evalúa.
 import { preguntarAMarta } from './ia.js';
-import { TRABAJOS, BUZON } from './contenido.js';
+import { TRABAJOS, OBJETOS, BUZON } from './contenido.js';
 
 export const MINUTOS = 4, CRITERIOS = ['entiende', 'cree', 'le_importa', 'puede_pagar'];
 export const CARAS = { neutra: 'Normal', desconfiada: 'Seria, desconfiada', duda: 'Con dudas, incómoda', convencida: 'Sonriente' };
+export const FINALES = { acepta_todo: 'Acepta los neumáticos y los frenos', solo_neumaticos: 'Solo los neumáticos', se_lo_piensa: 'Se lo piensa, bien informada' };
 // Quién comprueba cada punto de la evaluación: la IA leyendo la charla o el propio juego, que sabe qué se enseñó y cuándo.
 export const COMPRUEBA = {
   ia: 'La IA, leyendo la conversación', foto: 'El juego: enseñó alguna foto', foto_antes_precio: 'El juego: enseñó una foto antes de decir el precio',
@@ -11,20 +12,26 @@ export const COMPRUEBA = {
 };
 
 // ---------- Personajes: se leen y se escriben en el mismo formato, marta.md ----------
-const CAMPOS = { 'Frase inicial': 'hola', 'Cara al llegar': 'cara', 'Confianza inicial': 'inicial', 'Situación': 'situacion', 'Máximo': 'maximo', 'Cómo decide': 'decide', 'Buen resultado': 'bueno' };
+const CAMPOS = { 'Frase inicial': 'hola', 'Cara al llegar': 'cara', 'Confianza inicial': 'inicial', 'Situación': 'situacion', 'Máximo': 'maximo', 'Cómo decide': 'decide', 'Buen resultado': 'bueno',
+  // Los mismos campos con el nombre que tienen en la hoja de Google
+  'Lo primero que dices': 'hola', 'Confianza al llegar': 'inicial', 'Cómo eres y cómo actúas': 'situacion', 'Dinero máximo': 'maximo', 'Qué te convence': 'decide', 'El mejor final posible': 'bueno', 'Qué te preocupa': 'preocupa', 'Sale en las partidas': 'activa', 'Le preocupa': 'preocupa', 'Activa': 'activa' };
+export const CUANTAS = 4; // preguntas y secretos por personaje: los que caben en la hoja
+const igual = (t) => String(t).normalize('NFD').replace(/[^\w ]/g, '').toLowerCase().trim(), clave = (o, v) => (v in o ? v : Object.keys(o).find((k) => igual(o[k]) === igual(v))); // admite el nombre corto o el texto que se lee en la hoja
+const VACIAS = 'cuando desde hasta porque tienes puedes quieres sobre entre tambien ahora mismo estas vuestro vuestra nunca siempre'.split(' ');
+export function nombreSecreto(f, t) { const b = igual(t).split(/\s+/).filter((x) => x.length > 3 && !VACIAS.includes(x)).slice(0, 2).join('_') || 'secreto'; let n = b, i = 2; while (f.secretos[n] !== undefined) n = `${b}_${i++}`; return n; }
 export function leerGuion(t) {
   const partes = t.replace(/\r/g, '').split(/^## /m).slice(1), cuerpo = (n) => (partes.find((p) => p.startsWith(n)) || '').replace(/^.*\n?/, '').trim(), fichas = {}, puntos = [];
   for (const p of partes) {
     const [, n, nombre] = /^Ficha (\d+) · (.+)/.exec(p) || []; if (!n) continue;
     const f = (fichas[n] = { n: +n, nombre: nombre.trim(), hola: 'Hola.', situacion: '', decide: '', secretos: {}, preguntas: [], preocupa: [], activa: true, cara: 'neutra', inicial: 40, maximo: 300, bueno: 'acepta_todo' });
     for (const [, k, v] of p.matchAll(/^- ([^:]+): (.*)$/gm)) {
-      const s = /^Secreto (\w+)$/.exec(k);
-      if (s) f.secretos[s[1]] = v; else if (k === 'Pregunta') { const [q, r = ''] = v.split('=>'); f.preguntas.push({ q: q.trim(), r: r.trim() }); }
-      else if (k === 'Le preocupa') f.preocupa = v.split(',').map((x) => x.trim()).filter(Boolean); else if (k === 'Activa') f.activa = !/^no/i.test(v); else if (CAMPOS[k]) f[CAMPOS[k]] = v.trim();
+      const s = /^Secreto (\w+)$/.exec(k), r = /^Respuesta ideal \d+$/.test(k); if (!v.trim()) continue;
+      if (s) f.secretos[s[1]] = v; else if (/^Solo lo cuentas si te preguntan \d+$/.test(k)) f.secretos[nombreSecreto(f, v)] = v.trim(); else if (/^Pregunta \d+$/.test(k)) f.preguntas.push({ q: v.trim(), r: '' }); else if (r) { if (f.preguntas.length) f.preguntas.at(-1).r = v.trim(); } else if (k === 'Pregunta') { const [q, r = ''] = v.split('=>'); f.preguntas.push({ q: q.trim(), r: r.trim() }); }
+      else if (CAMPOS[k] === 'preocupa') f.preocupa = v.split(',').map((x) => clave(OBJETOS, x.trim())).filter(Boolean).slice(0, 3); else if (CAMPOS[k] === 'activa') f.activa = !/^(no|false)/i.test(v); else if (CAMPOS[k]) f[CAMPOS[k]] = v.trim();
     }
-    f.maximo = +f.maximo || 0; f.inicial = Math.max(0, Math.min(100, +f.inicial || 0)); if (!CARAS[f.cara]) f.cara = 'neutra';
+    f.maximo = parseFloat(f.maximo) || 0; f.inicial = Math.max(0, Math.min(100, parseFloat(f.inicial) || 0)); f.cara = clave(CARAS, f.cara) || 'neutra'; f.bueno = clave(FINALES, f.bueno) || 'acepta_todo';
   }
-  for (const [, peso, quien, texto] of cuerpo('Evaluación').matchAll(/^- Punto \((\d+), (\w+)\): (.+)$/gm)) puntos.push({ texto: texto.trim(), peso: +peso, quien: COMPRUEBA[quien] ? quien : 'ia' });
+  for (const [, peso, quien, texto] of cuerpo('Evaluación').matchAll(/^- Punto \((\d+), ([^)]+)\): (.+)$/gm)) puntos.push({ texto: texto.trim(), peso: +peso, quien: clave(COMPRUEBA, quien) || 'ia' });
   return { comun: cuerpo('Instrucciones'), extra: cuerpo('Para todas las Martas'), fichas, puntos };
 }
 const linea = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
@@ -34,6 +41,15 @@ export function escribirGuion(G) {
     `- Máximo: ${f.maximo}`, `- Cómo decide: ${linea(f.decide)}`, `- Buen resultado: ${f.bueno}`, `- Le preocupa: ${f.preocupa.join(', ')}`, `- Activa: ${f.activa ? 'sí' : 'no'}`].join('\n'));
   return ['# Marta\n\nPersonajes y evaluación, escritos desde central.html.', `## Instrucciones\n\n${G.comun}`, ...(linea(G.extra) ? [`## Para todas las Martas\n\n${G.extra.trim().replace(/^#+/gm, '')}`] : []), ...f, `## Evaluación\n\n${G.puntos.filter((p) => linea(p.texto)).map((p) => `- Punto (${p.peso}, ${p.quien}): ${linea(p.texto)}`).join('\n')}`].join('\n\n') + '\n';
 }
+// Lo mismo, en filas para la hoja de Google: cada clave es el título de una columna
+export function enFilas(G) {
+  const personajes = Object.values(G.fichas).map((f) => { const S = Object.values(f.secretos).filter(linea), P = f.preguntas.filter((p) => linea(p.q)), o = { 'Nº': f.n, Nombre: linea(f.nombre), 'Sale en las partidas': f.activa ? 'Sí' : 'No', 'Cómo eres y cómo actúas': linea(f.situacion), 'Lo primero que dices': linea(f.hola), 'Cara al llegar': CARAS[f.cara], 'Confianza al llegar': f.inicial };
+    for (let i = 0; i < CUANTAS; i++) { o[`Pregunta ${i + 1}`] = linea(P[i]?.q); o[`Respuesta ideal ${i + 1}`] = linea(P[i]?.r); } for (let i = 0; i < CUANTAS; i++) o[`Solo lo cuentas si te preguntan ${i + 1}`] = linea(S[i]);
+    return Object.assign(o, { 'Dinero máximo': f.maximo, 'Qué te convence': linea(f.decide), 'El mejor final posible': FINALES[f.bueno], 'Qué te preocupa': f.preocupa.map((k) => OBJETOS[k]).filter(Boolean).join(', ') }); });
+  return { personajes, puntos: G.puntos.filter((p) => linea(p.texto)).map((p) => ({ Punto: linea(p.texto), Vale: p.peso, 'Quién lo comprueba': COMPRUEBA[p.quien] })), extra: (G.extra || '').trim() };
+}
+// Señales de que un texto no está escrito hablándole a Marta de tú
+export const noEsDeTu = (t) => /(^|[^\p{L}«"])(soy|estoy|tengo|vengo|llego|quiero|necesito|marta (es|está|tiene|llega|viene|quiere)|ella|es una (persona|clienta|mujer|chica)|se va|le (preocupa|molesta) |llega (con|fría|tarde|enfadada)|cobra |confía|está (enfadada|nerviosa|cansada|incómoda))(?=[^\p{L}]|$)/iu.test(String(t).replace(/["«“][^"»”]*["»”]/g, '').replace(/^/, ' '));
 
 // De dónde salen los personajes: los elegidos en este aparato, los del buzón de central (si está puesto) o los publicados con el juego.
 // Las reglas comunes son siempre las publicadas: así ningún personaje puede quitar los límites de Marta.
@@ -43,9 +59,10 @@ let guion = null; export const olvidarGuion = () => { guion = null; };
 export const publicados = () => fetch('marta.md', { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`marta.md: ${r.status}`); return r.text(); }).then(leerGuion);
 async function deCentral() {
   if (!BUZON.url) return null;
-  try { const t = await (await fetch(`${BUZON.url}?que=personajes`, { signal: AbortSignal.timeout(6000) })).text(); if (t.includes('## Ficha ')) { localStorage.setItem(COPIA, t); return t; } if (!t.trim()) return null; } catch { /* sin red: vale la última copia */ }
-  return localStorage.getItem(COPIA);
+  const pide = leerHoja().catch(() => null); // si Google tarda, se juega con la última copia y la nueva queda para la próxima
+  return (await Promise.race([pide, new Promise((r) => setTimeout(r, 7000, null))])) || localStorage.getItem(COPIA);
 }
+export async function leerHoja() { const r = await fetch(`${BUZON.url}?que=personajes`, { signal: AbortSignal.timeout(30000) }), t = await r.text(); if (!r.ok || !t.includes('## Ficha ')) throw new Error('la hoja no contesta o no tiene personajes'); localStorage.setItem(COPIA, t); return t; }
 async function buscarGuion() {
   const base = await publicados(); base.origen = 'publicados';
   for (const [origen, t] of [['aqui', localStorage.getItem(AQUI)], ['central', null]]) {
@@ -65,7 +82,7 @@ export class Charla {
     const f = (this.f = G.fichas[n]); this.puntos = G.puntos; this.trabajos = trabajos; this.confianza = f.inicial; this.criterios = Object.fromEntries(CRITERIOS.map((k) => [k, false])); this.visto = new Set(); this.secretos = new Set();
     this.mensajes = []; this.lineas = [{ quien: 'Marta', t: f.hola, s: 0, c: f.inicial }]; this.curva = [f.inicial]; this.turnos = 0; this.pasos = 0; this.decision = null; this.motivo = ''; this.saltos = 0; this.foto = this.precio = null;
     const preguntas = f.preguntas.length ? `\nPreguntas tuyas de hoy. Hazlas con tus palabras cuando vengan a cuento, de una en una; si ya te lo han aclarado o ya has decidido, no las hagas:\n${f.preguntas.map((p) => `- ${p.q}`).join('\n')}` : '';
-    this.sistema = `${G.comun}\n\nTU SITUACIÓN HOY\n${f.situacion}${G.extra ? `\n\nADEMÁS, SIEMPRE\n${G.extra}` : ''}${preguntas}\nTus secretos (nombre corto: contenido):\n${Object.entries(f.secretos).map(([k, v]) => `- ${k}: ${v}`).join('\n') || '- ninguno'}\nDinero máximo que puedes gastar hoy: ${f.maximo} euros.\nCómo decides: ${f.decide}\nLos LÍMITES y las reglas de DECISIÓN de arriba mandan siempre sobre tu situación.\n\nYa has saludado diciendo: "${f.hola}"`;
+    this.sistema = `${G.comun}\n\nTU SITUACIÓN HOY (te describe a ti: eres tú, aunque alguna frase esté escrita en primera o en tercera persona)\n${f.situacion}${G.extra ? `\n\nADEMÁS, SIEMPRE\n${G.extra}` : ''}${preguntas}\nTus secretos (nombre corto: contenido):\n${Object.entries(f.secretos).map(([k, v]) => `- ${k}: ${v}`).join('\n') || '- ninguno'}\nDinero máximo que puedes gastar hoy: ${f.maximo} euros.\nCómo decides: ${f.decide}\nLos LÍMITES y las reglas de DECISIÓN de arriba mandan siempre sobre tu situación.\n\nYa has saludado diciendo: "${f.hola}"`;
     const nec = TRABAJOS.filter((t) => t.necesario && trabajos.includes(t.id)).map((t) => t.id); this.completo = nec.length === 2; this.cabeTodo = this.completo && suma(nec) <= f.maximo; this.cabenNeumaticos = trabajos.includes('neumaticos') && suma(['neumaticos']) <= f.maximo;
   }
   // El código manda: Marta solo puede elegir entre lo que cuadra con los criterios, el precio y la confianza.
@@ -89,7 +106,7 @@ export class Charla {
     this.confianza = Math.max(0, Math.min(100, this.confianza + datos.cambio_confianza)); this.curva.push(this.confianza);
     this.lineas.push({ quien: 'Marta', t: datos.respuesta, s: s0, c: this.confianza, por: datos.motivo });
     for (const k of CRITERIOS) if (datos.criterios[k] && (k !== 'cree' || this.visto.size) && (k !== 'puede_pagar' || this.cabeTodo)) this.criterios[k] = true;
-    const s = Object.keys(this.f.secretos).find((k) => (datos.secreto_revelado || '').toLowerCase().includes(k.toLowerCase())); datos.secreto_revelado = s || null; if (s) this.secretos.add(s);
+    const s = Object.keys(this.f.secretos).sort((a, b) => b.length - a.length).find((k) => (datos.secreto_revelado || '').toLowerCase().includes(k.toLowerCase())); datos.secreto_revelado = s || null; if (s) this.secretos.add(s);
     if (datos.decision && !p.includes(datos.decision)) { this.saltos++; datos.decision = null; }
     if (datos.decision) { this.decision = datos.decision; this.motivo = datos.motivo_decision || datos.respuesta; }
     return datos;
