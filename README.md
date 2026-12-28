@@ -30,7 +30,7 @@ Abres la página en las gafas, escribes tu código y pulsas un botón. No hay qu
 
 ![Página de inicio: Marta de brazos cruzados, el código y el botón «Entrar en el taller»](img/readme/inicio.webp)
 
-Entonces ves tu propia sala, con una pantalla que te enseña el único botón que vas a usar: el gatillo. Marcas tu espacio libre en el suelo, la persiana se levanta y el taller te rodea.
+Entonces ves tu propia sala, con una pantalla que te enseña el único botón que vas a usar: el gatillo. En las manos ves tus propios mandos. Marcas tu espacio libre en el suelo, la persiana se levanta y el taller te rodea.
 
 | | |
 |:---:|:---:|
@@ -44,11 +44,11 @@ El coche está a tamaño real y llevas la orden de trabajo en una tablet, que to
 
 ### 3. Revisas el coche con las manos
 
-Mides el neumático en tres puntos, haces la foto que verá la clienta, sueltas la rueda con la pistola y compruebas el freno. Después valoras la urgencia y preparas el presupuesto.
+Mides el neumático en tres puntos, haces la foto que verá la clienta, sueltas la rueda con la pistola y compruebas el freno. Después valoras la urgencia y marcas en la tablet los trabajos del presupuesto.
 
 | | |
 |:---:|:---:|
-| ![Medir el dibujo del neumático](img/readme/medir.jpg)<br>**Mide** el dibujo: por fuera engaña | ![Encuadrar la foto con la tablet](img/readme/foto.jpg)<br>**Fotografía** lo que Marta no puede ver |
+| ![Medir el dibujo del neumático](img/readme/medir.jpg)<br>**Mide** el dibujo: por fuera engaña | ![Encuadrar la foto con la tablet](img/readme/foto.jpg)<br>**Fotografía** lo que Marta no puede ver, con el dedo o con el gatillo |
 | ![Aflojar los tornillos con la pistola](img/readme/rueda.jpg)<br>**Quita la rueda**, tornillo a tornillo | ![Medir la pastilla de freno](img/readme/freno.jpg)<br>**Descubre** el problema de los frenos |
 
 ### 4. Hablas con Marta. De verdad
@@ -144,6 +144,7 @@ flowchart LR
 | Archivo | Qué hace |
 |---|---|
 | [`js/juego.js`](js/juego.js) | Los pasos de la partida, las manos y las herramientas |
+| [`js/mando.js`](js/mando.js) | El mando que se ve al marcar la zona |
 | [`js/taller.js`](js/taller.js) | El taller, el coche y la luz |
 | [`js/tablet.js`](js/tablet.js) | La tablet, la cámara y el presupuesto |
 | [`js/mostrador.js`](js/mostrador.js), [`js/marta.js`](js/marta.js) | La conversación y los gestos de Marta |

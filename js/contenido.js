@@ -108,19 +108,19 @@ export const VOZ = {
   r_intro: 'Y una última cosa. Volvemos al momento que más te costó con Marta. Escúchala, y esta vez díselo de otra manera.',
   r_mejor: '¿Ves la diferencia? El mismo momento, y otra manera de decirlo.',
   r_igual: 'Esta vez no ha cambiado mucho. No pasa nada: escúchala, contesta a lo que le preocupa y ve poco a poco.',
-  c_fin: 'Eso es todo. Cuando quieras, repite la charla o empieza otra partida.',
+  c_fin: 'Eso es todo. Si quieres, repite la charla. Si no, toca Terminar y ya puedes quitarte las gafas.',
 };
 
 export const INSTRUCCIONES = {
   orden: 'Lee la orden y toca «Empezar revisión».',
   medir: 'Apunta al medidor del carro y aprieta el gatillo. Después, apoya la punta en cada círculo.',
-  foto_neumatico: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, aprieta el gatillo.',
+  foto_neumatico: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, toca «Hacer foto» o aprieta el gatillo.',
   tornillos: 'Apunta a la pistola y aprieta el gatillo. Después, toca cada tornillo: gira sola.',
   rueda: 'Apunta a la rueda y aprieta el gatillo. Llévala al aro amarillo: se coloca sola.',
   pastilla: 'Apunta a la galga y aprieta el gatillo. Después, apoya la punta en el círculo.',
-  foto_pastilla: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, aprieta el gatillo.',
+  foto_pastilla: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, toca «Hacer foto» o aprieta el gatillo.',
   urgencia: 'Coge una etiqueta con el gatillo. Apunta a la rueda y aprieta otra vez. Repite con la pastilla.',
-  presupuesto: 'Toca un trabajo con el dedo, o apunta y aprieta el gatillo, para añadirlo o quitarlo.',
+  presupuesto: 'Marca los trabajos que hacen falta: tócalos con el dedo, o apunta y aprieta el gatillo.',
 };
 
 // ---------- Cuestionario con objetos ----------

@@ -17,7 +17,7 @@ export function puntuar(p) {
 }
 export function hacerInforme(p, caso, minutos) {
   const c = p.charla && { ...p.charla, valora: p.valorado || null };
-  return { v: 1, id: p.id, fecha: p.fecha, quien: localStorage.getItem(QUIEN) || '', examen: p.examen, minutos: +minutos.toFixed(1), puntos: puntuar(p), revision: { ...caso, fotos: p.fotos, fallosUrgencia: p.fallosUrgencia, fallosHerramienta: p.fallosHerramienta, trabajos: p.trabajos }, charla: c, quiz: p.quiz || [], firmado: !!p.firmado, repite: !!p.repite, pasos: p.pasos || [], errores: p.errores || [] };
+  return { v: 1, id: p.id, fecha: p.fecha, quien: p.quien || '', examen: p.examen, minutos: +minutos.toFixed(1), puntos: puntuar(p), revision: { ...caso, fotos: p.fotos, fallosUrgencia: p.fallosUrgencia, fallosHerramienta: p.fallosHerramienta, trabajos: p.trabajos }, charla: c, quiz: p.quiz || [], firmado: !!p.firmado, repite: !!p.repite, pasos: p.pasos || [], errores: p.errores || [] };
 }
 // El informe repartido en las pestañas de la hoja de Google. Cada clave es el título de una columna; si falta alguna, la hoja la crea.
 const ENSENA = { neumatico: 'Foto del neumático', pastilla: 'Foto de las pastillas', precio: 'Presupuesto' }, siNo = (x) => (x ? 'Sí' : 'No'), reloj = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;

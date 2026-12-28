@@ -1,6 +1,6 @@
 // Pantalla inicial: opciones y entrada en la sesión.
 import * as THREE from 'three';
-import { entrar, opciones, medida, preparar, nombrePaso, CLAVE_CAJA, guardada } from './juego.js';
+import { entrar, opciones, medida, preparar, CLAVE_CAJA } from './juego.js';
 import { cargarRecursos, logoApilado } from './taller.js';
 import { estadoMicro, pedirMicro } from './mostrador.js';
 import { enviar, informes, QUIEN, alGuardar, porGuardar } from './informe.js';
@@ -46,25 +46,25 @@ async function mirarGafas() {
   const si = await Promise.race([admite('immersive-vr'), new Promise((r) => setTimeout(r, 4000, true))]); // si las gafas no contestan, se deja intentar
   if (!si) decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
 }
-async function empezar(seguir = false) {
+async function empezar() {
   if (hoja === 'fallo') return pedirHoja(); if (hoja !== 'lista') return;
   if (!navigator.xr) return decir('Este navegador no tiene gafas conectadas. Ábrelo en las Quest o prueba en el ordenador.');
   if (BUZON.url && !opciones.ordenador && !$('quien').value.trim()) { $('quien').focus(); return decir('Escribe arriba tu código, para guardar tu resultado, y vuelve a pulsar.'); }
   decir('Entrando…');
-  try { await entrar(fin, seguir); decir(''); } catch (e) {
+  try { await entrar(fin); decir(''); } catch (e) {
     if (e.name === 'InvalidStateError') return location.reload(); // el navegador aún tiene otra sesión abierta
     if (e.name === 'SecurityError' || e.name === 'NotAllowedError') return decir('Ya está todo cargado. Pulsa el botón otra vez. (' + e.name + ')'); // tardó tanto que las gafas olvidaron la pulsación
     decir(`No se ha podido entrar (${e.name}). ${e.message}`);
   }
 }
 function fin() { // al volver a la página
-  contar(); verGuardado(); document.getElementById('ayuda')?.remove(); ofrecer();
+  $('quien').value = localStorage.getItem(QUIEN) || ''; contar(); verGuardado(); // el código se borra al terminar la partida: el siguiente escribe el suyo
+  document.getElementById('ayuda')?.remove(); ofrecer();
   decir(medida.n ? `Sesión terminada. Fluidez: ${Math.round((1000 * medida.n) / medida.suma)} imágenes por segundo, ${((100 * medida.peores) / medida.n).toFixed(1).replace('.', ',')} % de cortes.` : 'Sesión terminada.');
 }
 const contar = () => { const n = informes().length; $('hechas').textContent = n ? `${n} ${n === 1 ? 'partida guardada' : 'partidas guardadas'} en este aparato.` : ''; }; contar();
 $('entrar').onclick = () => empezar();
-$('seguir').onclick = () => empezar(true);
-function ofrecer() { const g = guardada(), ya = hoja === 'lista'; $('seguir').hidden = !g || !ya; if (g) $('seguir').textContent = `Continuar en: ${nombrePaso(g)}`; $('entrar').disabled = $('ordenador').disabled = hoja === 'cargando'; $('entrar').textContent = hoja === 'cargando' ? 'Cargando…' : !ya ? 'Volver a intentarlo' : g ? 'Empezar de nuevo' : 'Entrar en el taller'; $('entrar').className = g && ya ? 'sec' : ''; }
+function ofrecer() { const ya = hoja === 'lista'; $('entrar').disabled = $('ordenador').disabled = hoja === 'cargando'; $('entrar').textContent = hoja === 'cargando' ? 'Cargando…' : !ya ? 'Volver a intentarlo' : 'Entrar en el taller'; }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { ofrecer(); enviar(); } });
 $('ordenador').onclick = async () => {
   if (hoja !== 'lista') return empezar();
@@ -77,7 +77,7 @@ pedirHoja(); enviar(); // y los resultados que se quedaron sin red
 window.webLista = true; const aviso = sessionStorage.getItem('rodi.aviso'); sessionStorage.removeItem('rodi.aviso');
 decir('Preparando el taller…');
 setTimeout(() => preparar().catch(() => {}).finally(() => { // deja que se pinte la página antes del trabajo gordo
-  decir(aviso === 'sesión anterior' ? 'Había una partida atascada y la he cerrado. Ya puedes entrar.' : aviso ? `La imagen se cortó y te he sacado. ${guardada() ? `Tu partida está guardada en «${nombrePaso(guardada())}». Pulsa Continuar.` : 'Ya puedes volver a entrar.'}` : '');
+  decir(aviso === 'sesión anterior' ? 'Había una partida atascada y la he cerrado. Ya puedes entrar.' : aviso ? 'La imagen se cortó y te he sacado. Ya puedes volver a entrar.' : '');
   ofrecer(); mirarGafas();
 }), 60);
 const caja = localStorage.getItem(CLAVE_CAJA); // solo queda si la última partida no acabó bien
