@@ -22,6 +22,7 @@ export function hacerInforme(p, caso, minutos) {
 // El informe repartido en las pestañas de la hoja de Google. Cada clave es el título de una columna; si falta alguna, la hoja la crea.
 const ENSENA = { neumatico: 'Foto del neumático', pastilla: 'Foto de las pastillas', precio: 'Presupuesto' }, siNo = (x) => (x ? 'Sí' : 'No'), reloj = (s) => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
 export function enPestanas(i) {
+  if (i.de) { const s = i.segundo, f = { Partida: i.id, Fecha: i.fecha, Persona: i.quien || 'Sin código', Personaje: i.personaje, Minuto: 'Segundo intento' }; return { 'Conversación': [{ ...f, Orden: 1, 'Quién': 'Marta', 'Qué dice': s.ella }, { ...f, Orden: 2, 'Quién': 'Mecánico', 'Qué dice': s.ahora }, { ...f, Orden: 3, 'Quién': 'Marta', 'Qué dice': s.responde, Cambio: s.cambio, 'Por qué cambia': s.por }] }; }
   const c = i.charla, v = c?.valora, b = { Partida: i.id, Fecha: i.fecha, Persona: i.quien || 'Sin código', Personaje: c?.nombre || 'Sin charla' }, L = c?.lineas || [];
   const pasos = new Map(); for (const p of i.pasos || []) if (PASOS[p.n]) { const o = pasos.get(p.n) || { s: 0, mal: [] }; o.s += p.s || 0; pasos.set(p.n, o); } for (const e of i.errores || []) pasos.get(e.n)?.mal.push(e.t);
   return {
@@ -44,6 +45,11 @@ export const alGuardar = (f) => { oyentes.add(f); }; // avisa al empezar a guard
 export function archivar(i, completo) {
   mete(INFORMES, i, 80); if (!BUZON.url) return;
   const j = { ...i, espera: completo ? 0 : Date.now() }; vivos.set(j.id, j); mete(PENDIENTES, j, 80); if (completo) enviar(); // sin valoración espera un poco: si se cierra la web antes, se envía así la próxima vez
+}
+// El segundo intento llega con la partida ya guardada: va aparte, unido a ella por «de», y no cambia la nota
+export function archivarSegundo(id, segundo) {
+  const i = leer(INFORMES).find((x) => x.id === id); if (!i) return; mete(INFORMES, { ...i, segundo }, 80); if (!BUZON.url) return;
+  const j = { v: 1, id: `${id}-2`, de: id, fecha: new Date().toISOString(), quien: i.quien, personaje: i.charla?.nombre || '', puntos: {}, segundo }; vivos.set(j.id, j); mete(PENDIENTES, j, 80); enviar();
 }
 async function mandar({ espera, ...i }) {
   const r = await fetch(BUZON.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ que: 'resultado', informe: i, pestanas: enPestanas(i) }), signal: AbortSignal.timeout(60000) });

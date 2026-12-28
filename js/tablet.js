@@ -7,7 +7,7 @@ import { PASOS, ORDEN, TABLA_URGENCIA, TRABAJOS, INSTRUCCIONES, FOTO, IDEAS, PIE
 const W = 1280, H = 880, ANCHO = 0.36, ALTO = (ANCHO * H) / W, IZQ = 430, DX = 460, DW = W - DX - 24;
 const AMBAR = '#e08a00', GRIS = '#6b7076';
 const COLOR = { verde: C.verde, ambar: AMBAR, rojo: C.rojo };
-const corto = (t, n) => (t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t), g2 = (o, img, x, y) => img && o.x.drawImage(img, x, y);
+const corto = (t, n) => (t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '').replace(/[.,;:]+$/, '') + '…' : t), g2 = (o, img, x, y) => img && o.x.drawImage(img, x, y);
 const mm = (x) => x.toFixed(1).replace('.', ',') + ' mm';
 const V = THREE.Vector3;
 // La firma de Marta, a mano: cada línea son los puntos por los que pasa el bolígrafo
@@ -215,7 +215,7 @@ export class Tablet {
   // Ficha final: una hoja de resultado y, con «Ver más», los consejos, lo que se evalúa y la revisión
   _fin() {
     const c = this.e.charla, hojas = ['resultado', ...(c ? ['consejos', 'puntos'] : []), 'revision'], i = Math.max(0, hojas.indexOf(this.e.pagina)); this.siguiente = hojas[(i + 1) % hojas.length];
-    const s = this.e.guarda; if (s === 'guardando' || s === 'recien') return this._guardando(s === 'recien', c);
+    const s = this.e.guarda; if (s === 'guardando' || s === 'recien') return this._guardando(s === 'recien', c); if (this.e.repaso) return this._repaso();
     if (s) this.texto({ si: '✓ Resultados guardados', no: 'Sin conexión: sigo intentando guardar', sigue: 'Guardando resultados…' }[s], 960, 50, { t: 24, c: s === 'si' ? '#7ddc9f' : C.interfaz, a: 'right' });
     this[`_hoja_${hojas[i]}`]();
     const n = c && this.e.clave !== false ? 3 : 2, w = (DW - 12 * (n - 1)) / n;
@@ -225,6 +225,15 @@ export class Tablet {
     const g = this.x, x = DX + DW / 2; if (ya) { g.fillStyle = C.verde; g.beginPath(); g.arc(x, 250, 100, 0, 7); g.fill(); g.strokeStyle = C.blanco; g.lineWidth = 20; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(x - 46, 254); g.lineTo(x - 12, 288); g.lineTo(x + 48, 218); g.stroke(); g.lineCap = 'butt'; g.lineJoin = 'miter'; }
     this.texto(ya ? 'Resultados guardados' : 'Guardando resultados…', x, 428, { t: 46, p: 800, f: 'Montserrat', a: 'center' }); this.texto(ya ? 'Y ahora, mira lo que has conseguido.' : 'Espera un momento, no te quites las gafas.', x, 478, { t: 29, p: 400, c: GRIS, a: 'center' });
     [['Partida terminada', true], ...(c?.turnos ? [['El jefe de taller valora tu charla', !this.e.valorando]] : []), ['Guardado en Google', ya]].forEach(([t, si], i) => { const y = 530 + i * 88; this.caja(DX, y, DW, 76, C.blanco); g.fillStyle = si ? C.verde : '#c9cdd1'; g.beginPath(); g.arc(DX + 46, y + 38, 22, 0, 7); g.fill(); this.texto(si ? '✓' : '…', DX + 46, y + 48, { t: 28, p: 700, c: C.blanco, a: 'center' }); this.texto(t, DX + 90, y + 48, { t: 30, c: si ? C.negro : GRIS }); });
+  }
+  _repaso() { // el momento que más costó: lo que dijo Marta, lo que dijiste y lo que dices ahora
+    const { repaso: r, estado } = this.e, g = this.x, hecho = r.cambio !== undefined, signo = (n) => (n > 0 ? `+${n}` : String(n).replace('-', '−')), tono = (n) => (n > 0 ? C.verde : n < 0 ? C.rojo : GRIS);
+    this.texto('Vuelve a este momento', DX, 136, { t: 36, p: 700, f: 'Montserrat' }); { const s = this.sobre === 'repaso_fin', w = 170, x = DX + DW - w; this.caja(x, 98, w, 58, s ? C.negro : hecho ? C.interfaz : C.blanco); this.texto(hecho ? 'Seguir' : 'Saltar', x + w / 2, 137, { t: 28, p: 700, f: 'Montserrat', c: s ? C.interfaz : C.negro, a: 'center' }); this.botones.push({ id: 'repaso_fin', x, y: 98, w, h: 58 }); }
+    const bloque = (y, h, color, titulo, frase, n) => { this.caja(DX, y, DW, h, C.blanco); this.caja(DX, y, 10, h, color, 3); this.texto(titulo, DX + 30, y + 40, { t: 25, p: 700, c: GRIS }); this.texto(frase, DX + 30, y + 80, { t: 28, max: DW - (n === undefined ? 56 : 200), alto: 36 }); if (n !== undefined) { this.caja(DX + DW - 146, y + h / 2 - 38, 122, 76, tono(n), 12); this.texto(signo(n), DX + DW - 85, y + h / 2 + 15, { t: 44, p: 800, f: 'Montserrat', c: C.blanco, a: 'center' }); } };
+    bloque(176, 160, C.negro, 'Marta te dijo', `«${corto(r.ella, 125)}»`); bloque(350, 168, tono(r.cambioAntes), 'Tú le dijiste', `«${corto(r.antes, 100)}»`, r.cambioAntes);
+    if (r.ahora) bloque(532, 168, hecho ? tono(r.cambio) : C.interfaz, 'Ahora le has dicho', `«${corto(r.ahora, hecho ? 100 : 125)}»`, r.cambio); else bloque(532, 168, C.interfaz, '¿Cómo se lo dirías ahora?', r.por ? `Marta pensó: «${corto(r.por, 110)}»` : 'Dilo con tus palabras.');
+    const [t, color] = { oye: ['Mantén el gatillo y habla', C.verde], graba: ['Te escucho…', C.rojo], piensa: ['Marta lo piensa…', AMBAR], habla: ['Marta habla', GRIS], despide: hecho ? ['Solo es práctica: no cambia tu nota', GRIS] : ['', GRIS] }[estado] || ['Escucha a Marta', GRIS];
+    if (t && !this.e.aviso) { g.fillStyle = color; g.beginPath(); g.arc(DX + 16, 792, 14, 0, 7); g.fill(); this.texto(t, DX + 46, 805, { t: 36, p: 700, f: 'Montserrat' }); }
   }
   _hoja_resultado() {
     const { charla: c, valora: v, valorando, puntos: p } = this.e, g = this.x;

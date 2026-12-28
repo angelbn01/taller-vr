@@ -105,6 +105,9 @@ export const VOZ = {
   c_charla: 'Un consejo para la charla: pregunta primero, enseña la foto, explícalo con palabras sencillas y deja el precio para el final.',
   c_revision: 'En la revisión, ve con calma: mide bien los tres puntos y mira la tabla antes de elegir la etiqueta.',
   c_cuestionario: 'Y repasa lo que Marta te ha contado. Lo que le preocupa es lo que más ayuda a decidir.',
+  r_intro: 'Y una última cosa. Volvemos al momento que más te costó con Marta. Escúchala, y esta vez díselo de otra manera.',
+  r_mejor: '¿Ves la diferencia? El mismo momento, y otra manera de decirlo.',
+  r_igual: 'Esta vez no ha cambiado mucho. No pasa nada: escúchala, contesta a lo que le preocupa y ve poco a poco.',
   c_fin: 'Eso es todo. Cuando quieras, repite la charla o empieza otra partida.',
 };
 

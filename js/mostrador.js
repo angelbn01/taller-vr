@@ -22,6 +22,9 @@ export class Mostrador {
     this.telon = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 10), new THREE.MeshBasicMaterial({ color: '#000', side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false })); this.telon.renderOrder = 997; this.telon.frustumCulled = false; this.telon.visible = false; escena.add(this.telon);
     // Piloto del micrófono sobre la tablet: crece con la voz
     this.piloto = new THREE.Mesh(new THREE.CircleGeometry(0.009, 24), new THREE.MeshBasicMaterial({ color: '#d8342b' })); this.piloto.position.set(0, 0.142, 0.002); this.piloto.visible = false; tablet.grupo.add(this.piloto);
+    // Repetir un momento: el taller se queda a oscuras alrededor de los dos y, junto a Marta, un cartel con cuánto cambia su confianza
+    this.sombra = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), new THREE.MeshBasicMaterial({ color: '#05060a', side: THREE.BackSide, transparent: true, opacity: 0, depthWrite: false })); this.sombra.visible = false; this.sombra.renderOrder = 5; escena.add(this.sombra);
+    const l = (this.lienzo = Object.assign(document.createElement('canvas'), { width: 384, height: 224 })); this.marca = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.21), new THREE.MeshBasicMaterial({ map: Object.assign(new THREE.CanvasTexture(l), { colorSpace: THREE.SRGBColorSpace }), transparent: true })); this.marca.visible = false; this.marca.renderOrder = 6; escena.add(this.marca);
   }
 
   // ---------- Escena ----------
@@ -36,7 +39,7 @@ export class Mostrador {
     m.rotation.y = -Math.PI / 2; m.visible = true; T.marta.sentir('neutra'); this.montado = true;
   }
   parar() { // deja el taller como estaba y cierra el micrófono
-    this.n++; this.voz?.callar(); this.voz = null; this.cortarFija(); this.cerrarMicro(); this.telon.visible = this.piloto.visible = false; this.estado = 'fuera'; this.saliendo = this.alMedio = null; this.firmando = false;
+    this.n++; this.repaso?.ok?.(this.repaso.res || null); this.repaso?.corta?.(); this.repaso = null; this.sombra.visible = this.marca.visible = false; this.voz?.callar(); this.voz = null; this.cortarFija(); this.cerrarMicro(); this.telon.visible = this.piloto.visible = false; this.estado = 'fuera'; this.saliendo = this.alMedio = null; this.firmando = false;
     if (this.T) { const m = this.T.marta; this.T.mundo.rotation.y = 0; this.T.mundo.position.set(0, 0, 0); m.grupo.visible = true; m.grupo.rotation.y = -Math.PI / 2 - 0.25; m.sentir('neutra'); m.nivel = 0; m.quiereInclinar = 0; } this.montado = false;
   }
   get activa() { return ['oye', 'graba', 'piensa', 'habla'].includes(this.estado); }
@@ -93,6 +96,7 @@ export class Mostrador {
   }
   // entra audio (blob), texto (pruebas) o nada (solo enseña la tablet, o se acaba el tiempo)
   async procesar({ blob, texto = '', t0 = performance.now(), cierre = false }) {
+    if (this.repaso) return this.responder(blob, texto);
     const n = this.n, c = this.charla, tablet = this.pantalla(); this.poner('piensa'); let voz, sono = false;
     const mmm = setTimeout(() => { if (n === this.n && this.estado === 'piensa' && !sono) this.fijaDe(tablet?.ve ? 'a_ver' : 'mmm'); }, 1100);
     try {
@@ -123,6 +127,40 @@ export class Mostrador {
     const total = `(Los textos de Marta están escritos hablándole a ella: «tú», «te» y «tu» son Marta, no el mecánico.)\nSituación de Marta: ${c.f.situacion}\nLo que solo contaba si le preguntaban: ${Object.values(c.f.secretos).join(' ')}\nMáximo que podía gastar: ${c.f.maximo} euros. Lo mejor que se podía conseguir: ${DECISIONES[c.f.bueno]}.\nResultado: ${DECISIONES[c.decision]}. Motivo de Marta: ${c.motivo}\nCriterios conseguidos: ${Object.entries(c.criterios).filter(([, v]) => v).map(([k]) => NOMBRE_CRITERIO[k]).join(', ') || 'ninguno'}.\nEl juego ha comprobado: ${c.foto ? 'le enseñó fotos' : 'no le enseñó ninguna foto'}${c.foto && c.precio ? (c.foto <= c.precio ? ', antes de hablar del precio' : ', pero después de hablar del precio') : ''}; ${c.precio ? 'le dijo o enseñó el precio' : 'no le dijo el precio'}.${c.f.preguntas.some((p) => p.r) ? `\nCómo se espera que responda a sus preguntas:\n${c.f.preguntas.filter((p) => p.r).map((p) => `- «${p.q}»: ${p.r}`).join('\n')}` : ''}\n\nCONVERSACIÓN\n${c.relato()}\n\nPUNTOS QUE EVALÚA CENTRAL\n${suyos.map((p, i) => `${i + 1}. ${p.texto}`).join('\n') || '(ninguno: devuelve la lista vacía)'}`;
     const plano = (t) => t.toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, '').replace(/ +/g, ' ').trim(), dicho = plano(c.lineas.filter((l) => l.quien === 'Mecánico').map((l) => l.t).join(' ')), real = (t) => (t && dicho.includes(plano(t)) ? t : ''); // solo se citan frases que de verdad se dijeron
     const yo = this.partida; yo.valora = (c.turnos ? valorar(JEFE, total) : Promise.resolve(null)).then((v) => { if (!v) return null; for (const r of v.puntos) if (suyos[r.n - 1]) Object.assign(suyos[r.n - 1], { resultado: r.resultado, prueba: r.prueba }); v.funciono = real(v.funciono); v.dijiste = real(v.dijiste); delete v.puntos; return v; }).catch((e) => { console.warn('valoración:', e.message); return null; }).then((v) => (yo.valorado = v));
+  }
+  // ---------- Repetir un momento, con la partida ya terminada ----------
+  get repasando() { return !!this.repaso && !this.repaso.cierra; }
+  rotular(titulo, cambio) {
+    const g = this.lienzo.getContext('2d'), color = cambio > 0 ? '#1f9d55' : cambio < 0 ? '#d8342b' : '#7a7f85'; g.clearRect(0, 0, 384, 224); g.fillStyle = '#14151aee'; g.beginPath(); g.roundRect(0, 0, 384, 224, 26); g.fill(); g.fillStyle = color; g.beginPath(); g.roundRect(0, 0, 384, 66, [26, 26, 0, 0]); g.fill();
+    g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '700 36px Montserrat'; g.fillText(titulo, 192, 46); g.font = '800 88px Montserrat'; g.fillText(cambio > 0 ? `+${cambio}` : String(cambio).replace('-', '−'), 192, 154); g.font = '600 26px Inter'; g.fillStyle = '#c9cdd1'; g.fillText('confianza', 192, 198);
+    this.marca.material.map.needsUpdate = true; this.marca.visible = true; this.brinco = 0;
+  }
+  abrirRepaso(m) { this.n++; this.saliendo = null; this.repaso = { m, c: this.charla.volver(m), luz: 0, fallos: 0 }; this.estado = 'espera'; this.T.marta.sentir(m.confianza < 45 ? 'desconfiada' : 'neutra'); this.rotular('Antes', m.cambio); }
+  async repasar() { // Marta repite lo que dijo y escucha tu nueva respuesta. Devuelve cómo ha ido, o null si no se hace
+    const n = this.n, R = this.repaso; this.montarAudio(); this.poner('habla');
+    try { await this.abrirMicro(); } catch (e) { console.warn('micro', e.name); return null; } if (n !== this.n || R.cierra) { this.cerrarMicro(); return null; }
+    const v = (this.voz = locutor(IA.voces[0], this.ctx, this.salida)); v.decir(R.c.lineas.at(-1).t); try { await Promise.race([v.fin(), new Promise((ok) => { R.corta = ok; })]); } catch (e) { console.warn('repaso:', e.message); } if (n !== this.n || R.cierra) return null;
+    return new Promise((ok) => { R.ok = ok; if (this.estado === 'habla') this.poner('oye'); });
+  }
+  async responder(blob, texto) {
+    const n = this.n, R = this.repaso, m = R.m, sigue = () => n === this.n && !R.cierra; this.poner('piensa'); let voz;
+    try {
+      if (blob) texto = (await transcribir(blob)).texto; if (!sigue()) return; if (!texto || RUIDO.test(texto)) throw new Error('vacío'); this.tablet.poner({ repaso: { ...this.tablet.e.repaso, ahora: texto } });
+      voz = this.voz = locutor(IA.voces[0], this.ctx, this.salida, () => { if (sigue()) this.poner('habla'); });
+      const d = await R.c.turno({ texto, tablet: m.tablet, segundos: m.segundos }, (f) => { if (sigue()) voz.decir(f); }); if (!sigue()) return;
+      const cambio = R.c.confianza - m.confianza; this.T.marta.sentir(d.emocion); if (!['ninguno', 'senala_tablet'].includes(d.gesto)) this.T.marta.hacer(d.gesto); this.rotular('Ahora', cambio); if (cambio > m.cambio) sonido.bien(); this.tablet.poner({ repaso: { ...this.tablet.e.repaso, cambio } }); R.res = { ella: R.c.lineas[m.l - 1].t, antes: m.texto, cambioAntes: m.cambio, ahora: texto, cambio, responde: d.respuesta, por: d.motivo };
+      await voz.fin().catch((e) => console.warn('repaso:', e.message)); if (!sigue()) return; this.cerrarMicro(); this.poner('despide'); R.ok?.(R.res);
+    } catch (e) {
+      if (!sigue()) return; console.warn('repaso:', e.message); voz?.callar(); R.c = this.charla.volver(m); if (++R.fallos > 2) return R.ok?.(null);
+      this.tablet.poner({ repaso: { ...this.tablet.e.repaso, ahora: null } }); this.avisar(e.message === 'vacío' ? 'No te he oído bien. Dilo otra vez.' : 'No ha llegado la respuesta de Marta. Dilo otra vez.'); this.poner('oye');
+    }
+  }
+  cerrarRepaso() { const R = this.repaso; if (!R || R.cierra) return; R.cierra = true; this.voz?.callar(); this.cerrarMicro(); this.poner('despide'); R.ok?.(R.res || null); R.corta?.(); } // la luz vuelve poco a poco
+  alumbrar(dt) {
+    const R = this.repaso; if (!R) return; const s = this.sombra, m = this.T.marta.grupo.getWorldPosition(new V()), c = this.cabeza || m; R.luz = Math.max(0, Math.min(1, R.luz + (R.cierra ? -dt : dt) / 0.9));
+    if (!R.luz && R.cierra) { this.repaso = null; s.visible = this.marca.visible = false; return; }
+    const lado = c.clone().sub(m).setY(0), d = lado.length(); s.visible = true; s.material.opacity = 0.9 * R.luz; s.position.set((m.x + c.x) / 2, m.y + 1, (m.z + c.z) / 2); s.scale.set(d / 2 + 0.34, 1.75, d / 2 + 0.34);
+    lado.normalize(); this.marca.position.copy(m).addScaledVector(lado, 0.12).add(new V(lado.z * 0.42, 1.5, -lado.x * 0.42)); this.marca.lookAt(c); this.brinco = Math.min(1, this.brinco + dt / 0.45); this.marca.scale.setScalar(R.luz * (1 + 0.25 * Math.sin(this.brinco * Math.PI)));
   }
   salir() { this.partida.charla ??= null; this.alTerminar(); }
 
@@ -159,6 +197,7 @@ export class Mostrador {
     }
     if (this.estado === 'graba' && this.oido) { this.oido.getFloatTimeDomainData(this.ondaMicro); let s = 0; for (const x of this.ondaMicro) s += x * x; const l = Math.sqrt(s / 512); this.pico = Math.max(this.pico, l); this.piloto.visible = true; this.piloto.scale.setScalar(0.8 + Math.min(1.4, l * 14)); if ((this.ocio += dt) > 40) this.soltar(); } else this.piloto.visible = false;
     if (this.saliendo !== null && (this.saliendo -= dt) < 0) { this.saliendo = null; this.alTerminar(); return; }
+    if (this.repaso) { this.alumbrar(dt); if (this.estado === 'oye' && this.repasando && (this.ocio += dt) > 45) this.cerrarRepaso(); return; }
     if (!this.activa || !this.charla) return;
     this.tiempo += dt;
     if (this.estado === 'oye') {

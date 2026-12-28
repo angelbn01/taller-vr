@@ -10,9 +10,9 @@ import { prepararSonido, hablar, hablando, callar, sonido, audio } from './sonid
 import { Mostrador, prepararCharla } from './mostrador.js';
 import { Final } from './final.js';
 import { Frenada } from './frenada.js';
-import { hacerInforme, archivar, puntuar, guardado, alGuardar } from './informe.js';
+import { hacerInforme, archivar, puntuar, guardado, alGuardar, archivarSegundo } from './informe.js';
 import { cargarGuion, refrescarGuion, activas } from './charla.js';
-import { locutor } from './ia.js';
+import { locutor, hayClave } from './ia.js';
 import { IA } from './config.js';
 
 const V = THREE.Vector3;
@@ -57,8 +57,8 @@ for (const i of [0, 1]) {
     Object.assign(m, { rayo: r, agarre: a, gamepad: data.gamepad }); m.grupo.visible = true; manos[lado] = m; porIndice[i] = m;
   });
   r.addEventListener('disconnected', () => { const m = porIndice[i]; if (!m) return; if (m === buena()) { soltarGatillo(); devolver(); } m.grupo.visible = false; porIndice[i] = null; });
-  r.addEventListener('selectstart', () => { mantiene(true); const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra() && fase?.startsWith('foto')) pideFoto = true; else if (m === otra() && fase === 'charla') mostrador.pulsar(); });
-  r.addEventListener('selectend', () => { mantiene(false); if (porIndice[i] === buena()) soltarGatillo(); else if (porIndice[i] && fase === 'charla') mostrador.soltar(); });
+  r.addEventListener('selectstart', () => { mantiene(true); const m = porIndice[i]; if (!m) return; if (m === buena()) gatillo(); else if (m === otra() && fase?.startsWith('foto')) pideFoto = true; else if (m === otra() && (fase === 'charla' || mostrador.repasando)) mostrador.pulsar(); });
+  r.addEventListener('selectend', () => { mantiene(false); if (porIndice[i] === buena()) soltarGatillo(); else if (porIndice[i] && (fase === 'charla' || mostrador.repasando)) mostrador.soltar(); });
   r.addEventListener('squeezestart', () => { if (porIndice[i] && porIndice[i] === buena()) gatillo(); }); // el botón lateral hace lo mismo, por si aprietan ese
   r.addEventListener('squeezeend', () => { if (porIndice[i] === buena()) soltarGatillo(); });
 }
@@ -274,7 +274,7 @@ function gatillo() {
   if (dedo.abajo && tablet.sobre) return; // ya lo ha pulsado el dedo
   if (sujeto?.quiz) { const s = sujeto, d = final.destino(m, s, false); if (d) return dejar(s, d); return; }
   if (fase === 'firma') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else escribe = true; return; }
-  if (fase === 'charla') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else mostrador.pulsar(); return; }
+  if (fase === 'charla' || mostrador.repasando) { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else mostrador.pulsar(); return; }
   if (fase.startsWith('foto')) { pideFoto = true; return; }
   if (!sujeto && tablet.punto) { if (tablet.pulsar() && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); } return; }
   if (sujeto?.tipo) { const q = dondePegar(m, false); if (q) return pegar(q); }
@@ -300,6 +300,7 @@ tablet.alPulsar = (id) => {
   if (id === 'saludar') return void mostrador.saludar();
   if (id === 'sin_charla') return mostrador.salir();
   if (id === 'frenada') { turnoVoz++; callar(); vozJefe?.callar(); vozJefe = null; tablet.poner({ diciendo: null }); return void verFrenada(); }
+  if (id === 'repaso_fin') { repasoVisto = true; callar(); return mostrador.cerrarRepaso(); }
   if (id === 'pagina') return tablet.poner({ pagina: tablet.siguiente });
   if (id === 'otra_charla') return repetirCharla();
   if (fase === 'firma') return final.pulsar(id);
@@ -352,7 +353,7 @@ function elegirFicha() { // la primera partida, siempre la 1; después al azar s
 }
 function terminarCharla(p) { // la hoja final; la valoración del jefe suele estar lista cuando acaba el cuestionario
   tablet.mostrar(null); final.grupo.visible = false; const c = partida.charla, quien = partida, min = (performance.now() - partida.inicio) / 60000, listo = () => archivar(hacerInforme(quien, caso, min), true);
-  Object.assign(p, { charla: c, pagina: null, guarda: BUZON.url ? 'guardando' : null, valora: quien.valorado || null, valorando: !!c?.turnos && !quien.valorado && !!quien.valora?.then, puntos: puntuar(quien), firmado: !!quien.firmado }); aconsejar(quien); if (!p.valorando) return listo();
+  Object.assign(p, { charla: c, pagina: null, repaso: null, guarda: BUZON.url ? 'guardando' : null, valora: quien.valorado || null, valorando: !!c?.turnos && !quien.valorado && !!quien.valora?.then, puntos: puntuar(quien), firmado: !!quien.firmado }); aconsejar(quien); if (!p.valorando) return listo();
   archivar(hacerInforme(quien, caso, min), false);
   quien.valora.then((v) => { listo(); if (partida !== quien || fase !== 'fin') return; tablet.poner({ valora: v, valorando: false, puntos: puntuar(quien) }); });
 }
@@ -385,7 +386,17 @@ async function aconsejar(quien) {
     if (vivo()) tablet.poner({ diciendo: null });
   } else if (quien.charla) await fija('c_charla');
   if (p.revision < 30) await fija('c_revision'); if (p.cuestionario < 15) await fija('c_cuestionario');
+  await repasar(quien, vivo, fija, hasta);
   await fija('c_fin');
+}
+// Lo último y breve: volver al momento que más costó con Marta y decirlo de otra manera, una sola vez. No cambia la nota.
+let repasoVisto = false;
+async function repasar(quien, vivo, fija, hasta) {
+  const c = mostrador.charla, m = vivo() && hayClave() && c && quien.charla?.lineas === c.lineas && c.clave(quien.valorado?.dijiste); if (!m) return;
+  repasoVisto = false; sonido.rebobina(); mostrador.abrirRepaso(m); tablet.poner({ pagina: null, estado: 'espera', repaso: { ella: c.lineas[m.l - 1].t, antes: m.texto, cambioAntes: m.cambio, por: m.por } });
+  await fija('r_intro'); const r = !repasoVisto && vivo() ? await mostrador.repasar() : null;
+  if (r) { archivarSegundo(quien.id, r); if (!repasoVisto) await fija(r.cambio > r.cambioAntes ? 'r_mejor' : 'r_igual'); const t = performance.now(); if (vivo()) await hasta(() => repasoVisto || performance.now() - t > 5000); }
+  mostrador.cerrarRepaso(); if (partida === quien && fase === 'fin') tablet.poner({ repaso: null });
 }
 let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
 
@@ -611,7 +622,7 @@ function fotograma(t, marco) {
       rayo.visible = punto.visible = false; return;
     }
     if (fase === 'nacer') { if (!tele.portal || tele.portal.paso > 0) nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir(alNacer); if (alNacer !== 'orden') avisar('Seguimos donde lo dejaste.', 'bien'); } }
-    T.marta.cada(dt); if (['charla', 'firma', 'cuestionario'].includes(fase)) mostrador.cada(dt, cabeza, pose && new THREE.Quaternion().copy(pose.transform.orientation)); else if (cabeza) T.marta.mirar(cabeza); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); if (tele.portal) velo.visible = false; else asomar(p); velo.position.copy(cabeza); }
+    T.marta.cada(dt); if (['charla', 'firma', 'cuestionario'].includes(fase) || mostrador.repaso) mostrador.cada(dt, cabeza, pose && new THREE.Quaternion().copy(pose.transform.orientation)); else if (cabeza) T.marta.mirar(cabeza); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); if (tele.portal) velo.visible = false; else asomar(p); velo.position.copy(cabeza); }
     const o = otra();
     inclActual += ((fase.startsWith('foto') ? inclFoto : inclinacion) - inclActual) * Math.min(1, dt * 6); // en las fotos la tablet se pone vertical
     if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclActual)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); if (fase === 'charla' || fase === 'firma') mostrador.girar(dt, o, cabeza); }

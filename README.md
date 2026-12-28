@@ -76,6 +76,12 @@ El taller se apaga. Estás de pie en una calle mojada, de noche. Dos coches igua
 
 Al volver, el jefe de taller te da tu nota y consejos concretos sobre **lo que has dicho tú**.
 
+### 7. Y lo dices otra vez, mejor
+
+El taller se queda a oscuras y vuelves al momento que más te costó con Marta. Ella repite lo que dijo, tú lees lo que contestaste y se lo dices de otra manera. Marta reacciona y ves cuánto cambia su confianza. Un solo intento, menos de un minuto, y no toca tu nota.
+
+![Marta iluminada en el taller a oscuras, con la respuesta de antes y la de ahora en la tablet](img/readme/repeticion.jpg)
+
 ## La página de central
 
 Quien lleva la formación no necesita saber programar. Desde una [página web](https://angelbn01.github.io/taller-vr/central.html) puede:

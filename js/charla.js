@@ -81,20 +81,21 @@ const PRECIO = /\b(180|110|290|315)\b|ciento ochenta|ciento diez|doscient[oa]s n
 export class Charla {
   constructor(G, n, trabajos) {
     const f = (this.f = G.fichas[n]); this.puntos = G.puntos; this.trabajos = trabajos; this.confianza = f.inicial; this.criterios = Object.fromEntries(CRITERIOS.map((k) => [k, false])); this.visto = new Set(); this.secretos = new Set();
-    this.mensajes = []; this.lineas = [{ quien: 'Marta', t: f.hola, s: 0, c: f.inicial }]; this.curva = [f.inicial]; this.turnos = 0; this.pasos = 0; this.decision = null; this.motivo = ''; this.saltos = 0; this.foto = this.precio = null;
+    this.mensajes = []; this.lineas = [{ quien: 'Marta', t: f.hola, s: 0, c: f.inicial }]; this.curva = [f.inicial]; this.turnos = 0; this.pasos = 0; this.decision = null; this.motivo = ''; this.saltos = 0; this.foto = this.precio = null; this.momentos = [];
     const preguntas = f.preguntas.length ? `\nPreguntas tuyas de hoy. Hazlas con tus palabras cuando vengan a cuento, de una en una; si ya te lo han aclarado o ya has decidido, no las hagas:\n${f.preguntas.map((p) => `- ${p.q}`).join('\n')}` : '';
     this.sistema = `${G.comun}\n\nTU SITUACIÓN HOY (te describe a ti: eres tú, aunque alguna frase esté escrita en primera o en tercera persona)\n${f.situacion}${G.extra ? `\n\nADEMÁS, SIEMPRE\n${G.extra}` : ''}${preguntas}\nTus secretos (nombre corto: contenido):\n${Object.entries(f.secretos).map(([k, v]) => `- ${k}: ${v}`).join('\n') || '- ninguno'}\nDinero máximo que puedes gastar hoy: ${f.maximo} euros.\nCómo decides: ${f.decide}\nLos LÍMITES y las reglas de DECISIÓN de arriba mandan siempre sobre tu situación.\n\nYa has saludado diciendo: "${f.hola}"`;
     const nec = TRABAJOS.filter((t) => t.necesario && trabajos.includes(t.id)).map((t) => t.id); this.completo = nec.length === 2; this.cabeTodo = this.completo && suma(nec) <= f.maximo; this.cabenNeumaticos = trabajos.includes('neumaticos') && suma(['neumaticos']) <= f.maximo;
   }
   // El código manda: Marta solo puede elegir entre lo que cuadra con los criterios, el precio y la confianza.
   posibles(cierre = false) {
-    const p = ['se_va']; if (this.turnos < 2 && !cierre) return p;
+    const p = ['se_va']; if (this.repaso || (this.turnos < 2 && !cierre)) return p;
     p.push('se_lo_piensa'); if (this.cabenNeumaticos && this.confianza >= 25) p.push('solo_neumaticos');
     if (this.cabeTodo && this.confianza >= 60 && CRITERIOS.every((k) => this.criterios[k])) p.push('acepta_todo');
     return p;
   }
   // tablet: { que, ve } → descripción de la pantalla y si Marta la está viendo
   async turno({ texto, tablet = null, segundos = 0, cierre = false }, alDecir) {
+    const antes = { texto, tablet, segundos, cierre, confianza: this.confianza, criterios: { ...this.criterios }, visto: [...this.visto], secretos: [...this.secretos], turnos: this.turnos, pasos: this.pasos, foto: this.foto, precio: this.precio, m: this.mensajes.length, l: this.lineas.length };
     // El precio cuenta desde que lo ve o lo oye: si no, no podría aceptar en el mismo turno en que se lo dices
     if (this.cabeTodo && ((tablet?.ve && tablet.id === 'precio') || /\b290\b|doscient[oa]s noventa/i.test(texto || ''))) this.criterios.puede_pagar = true;
     const p = this.posibles(cierre), falta = CRITERIOS.filter((k) => !this.criterios[k]), si = CRITERIOS.filter((k) => this.criterios[k]), paso = ++this.pasos;
@@ -104,13 +105,22 @@ export class Charla {
     this.mensajes.push({ role: 'user', content: m }, { role: 'assistant', content: json }); if (texto) this.turnos++; if (texto || ve) this.lineas.push({ quien: 'Mecánico', t: texto || '', s: s0, ve });
     // Si en este turno ha conseguido algo de verdad (un criterio o un secreto), la confianza sube al menos 7: la IA a veces es tacaña
     const nuevo = CRITERIOS.some((k) => datos.criterios[k] && !this.criterios[k] && (k !== 'cree' || this.visto.size)) || Object.keys(this.f.secretos).some((k) => !this.secretos.has(k) && (datos.secreto_revelado || '').toLowerCase().includes(k.toLowerCase())); if (nuevo && datos.cambio_confianza >= 0) datos.cambio_confianza = Math.max(7, datos.cambio_confianza);
-    this.confianza = Math.max(0, Math.min(100, this.confianza + datos.cambio_confianza)); this.curva.push(this.confianza);
+    this.confianza = Math.max(0, Math.min(100, this.confianza + datos.cambio_confianza)); this.curva.push(this.confianza); this.momentos.push({ ...antes, cambio: this.confianza - antes.confianza, por: datos.motivo });
     this.lineas.push({ quien: 'Marta', t: datos.respuesta, s: s0, c: this.confianza, por: datos.motivo });
     for (const k of CRITERIOS) if (datos.criterios[k] && (k !== 'cree' || this.visto.size) && (k !== 'puede_pagar' || this.cabeTodo)) this.criterios[k] = true;
     const s = Object.keys(this.f.secretos).sort((a, b) => b.length - a.length).find((k) => (datos.secreto_revelado || '').toLowerCase().includes(k.toLowerCase())); datos.secreto_revelado = s || null; if (s) this.secretos.add(s);
     if (datos.decision && !p.includes(datos.decision)) { this.saltos++; datos.decision = null; }
     if (datos.decision) { this.decision = datos.decision; this.motivo = datos.motivo_decision || datos.respuesta; }
     return datos;
+  }
+  // Para repetir al final el momento que más costó: donde más bajó la confianza o, si no bajó, la frase que el jefe habría dicho de otra manera
+  clave(dijiste) {
+    const L = this.momentos.filter((m) => m.texto && !m.cierre); if (!L.length) return null; const peor = L.reduce((a, m) => (m.cambio < a.cambio ? m : a)), llano = (t) => igual(t).replace(/[^a-z0-9 ]/g, '');
+    return peor.cambio <= -3 ? peor : (dijiste && L.find((m) => llano(m.texto).includes(llano(dijiste)))) || (peor.cambio < 8 ? peor : null);
+  }
+  volver(m) { // la misma Marta, con la confianza y los recuerdos que tenía en ese momento
+    return Object.assign(Object.create(Charla.prototype), this, { repaso: true, momentos: [], decision: null, confianza: m.confianza, criterios: { ...m.criterios }, visto: new Set(m.visto), secretos: new Set(m.secretos), turnos: m.turnos, pasos: m.pasos, foto: m.foto, precio: m.precio, mensajes: this.mensajes.slice(0, m.m), lineas: this.lineas.slice(0, m.l), curva: [m.confianza],
+      sistema: `${this.sistema}\n\nEN ESTE TURNO: contesta a lo que te diga con una o dos frases. No te despidas ni decidas todavía.` });
   }
   comprobar(quien) { // lo que el juego sabe seguro
     const sobra = TRABAJOS.some((t) => !t.necesario && this.trabajos.includes(t.id));

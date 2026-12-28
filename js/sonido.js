@@ -47,6 +47,7 @@ export const sonido = {
   entrar() { soplo(2.6, 120, 1500, 0.3); for (const [f, a] of [[196, 0], [294, 0.35], [392, 0.7], [588, 1.1], [784, 1.6]]) tono(f, 2.2 - a * 0.5, { v: 0.07, a }); },
   bien() { tono(660, 0.12); tono(990, 0.22, { a: 0.1 }); },
   mal() { tono(200, 0.22, { tipo: 'square', v: 0.06, hasta: 140 }); },
+  rebobina() { soplo(0.9, 1800, 200, 0.16); for (let i = 0; i < 7; i++) tono(1100 - i * 120, 0.06, { tipo: 'triangle', v: 0.06, a: i * 0.09 }); },
   clic() { tono(1200, 0.04, { tipo: 'triangle' }); },
   coger() { tono(320, 0.05, { tipo: 'triangle', hasta: 480 }); },
   foto() { tono(2400, 0.03, { tipo: 'square', v: 0.07 }); tono(1500, 0.05, { tipo: 'square', v: 0.07, a: 0.07 }); },
