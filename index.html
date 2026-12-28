@@ -22,7 +22,7 @@ button.sec{background:#fff;font-size:17px;padding:13px 18px;border:1px solid #b4
 a{color:#1e1f22}
 #ayuda{position:fixed;inset:auto 0 0 0;z-index:9999;background:#1e1f22;color:#fff;padding:8px 14px;font-size:14px;text-align:center}
 </style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=6637c8f6","./js/central.js":"./js/central.js?v=6637c8f6","./js/charla.js":"./js/charla.js?v=6637c8f6","./js/config.js":"./js/config.js?v=6637c8f6","./js/contenido.js":"./js/contenido.js?v=6637c8f6","./js/fase0.js":"./js/fase0.js?v=6637c8f6","./js/final.js":"./js/final.js?v=6637c8f6","./js/ia.js":"./js/ia.js?v=6637c8f6","./js/informe.js":"./js/informe.js?v=6637c8f6","./js/inicio.js":"./js/inicio.js?v=6637c8f6","./js/juego.js":"./js/juego.js?v=6637c8f6","./js/marta.js":"./js/marta.js?v=6637c8f6","./js/mostrador.js":"./js/mostrador.js?v=6637c8f6","./js/ordenador.js":"./js/ordenador.js?v=6637c8f6","./js/sonido.js":"./js/sonido.js?v=6637c8f6","./js/tablet.js":"./js/tablet.js?v=6637c8f6","./js/taller.js":"./js/taller.js?v=6637c8f6","./js/zona.js":"./js/zona.js?v=6637c8f6"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=5bd05b19","./js/central.js":"./js/central.js?v=5bd05b19","./js/charla.js":"./js/charla.js?v=5bd05b19","./js/config.js":"./js/config.js?v=5bd05b19","./js/contenido.js":"./js/contenido.js?v=5bd05b19","./js/fase0.js":"./js/fase0.js?v=5bd05b19","./js/final.js":"./js/final.js?v=5bd05b19","./js/ia.js":"./js/ia.js?v=5bd05b19","./js/informe.js":"./js/informe.js?v=5bd05b19","./js/inicio.js":"./js/inicio.js?v=5bd05b19","./js/juego.js":"./js/juego.js?v=5bd05b19","./js/marta.js":"./js/marta.js?v=5bd05b19","./js/mostrador.js":"./js/mostrador.js?v=5bd05b19","./js/ordenador.js":"./js/ordenador.js?v=5bd05b19","./js/sonido.js":"./js/sonido.js?v=5bd05b19","./js/tablet.js":"./js/tablet.js?v=5bd05b19","./js/taller.js":"./js/taller.js?v=5bd05b19","./js/zona.js":"./js/zona.js?v=5bd05b19"}}</script>
 </head>
 <body>
 <header><canvas id="logo" role="img" aria-label="Rodi Motor Services"></canvas></header>
@@ -61,5 +61,5 @@ a{color:#1e1f22}
 { const b = document.getElementById('entrar'), otra = () => { if (!window.webLista) { b.textContent = 'Volver a cargar'; document.getElementById('estado').textContent = 'La web no se ha cargado bien. Pulsa el botón para cargarla otra vez.'; } };
 b.onclick = () => location.replace(location.pathname + '?r=' + Date.now()); addEventListener('error', otra, true); setTimeout(otra, 15000); }
 </script>
-<script type="module" src="js/inicio.js?v=6637c8f6"></script>
+<script type="module" src="js/inicio.js?v=5bd05b19"></script>
 </body></html>
