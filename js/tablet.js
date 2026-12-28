@@ -223,7 +223,7 @@ export class Tablet {
   }
   _guardando(ya, c) { // ocupa toda la hoja hasta que Google confirma
     const g = this.x, x = DX + DW / 2; if (ya) { g.fillStyle = C.verde; g.beginPath(); g.arc(x, 250, 100, 0, 7); g.fill(); g.strokeStyle = C.blanco; g.lineWidth = 20; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(x - 46, 254); g.lineTo(x - 12, 288); g.lineTo(x + 48, 218); g.stroke(); g.lineCap = 'butt'; g.lineJoin = 'miter'; }
-    this.texto(ya ? 'Resultados guardados' : 'Guardando resultados…', x, 428, { t: 46, p: 800, f: 'Montserrat', a: 'center' }); this.texto(ya ? 'Ahora te cuento cómo ha ido.' : 'Espera un momento, no te quites las gafas.', x, 478, { t: 29, p: 400, c: GRIS, a: 'center' });
+    this.texto(ya ? 'Resultados guardados' : 'Guardando resultados…', x, 428, { t: 46, p: 800, f: 'Montserrat', a: 'center' }); this.texto(ya ? 'Y ahora, mira lo que has conseguido.' : 'Espera un momento, no te quites las gafas.', x, 478, { t: 29, p: 400, c: GRIS, a: 'center' });
     [['Partida terminada', true], ...(c?.turnos ? [['El jefe de taller valora tu charla', !this.e.valorando]] : []), ['Guardado en Google', ya]].forEach(([t, si], i) => { const y = 530 + i * 88; this.caja(DX, y, DW, 76, C.blanco); g.fillStyle = si ? C.verde : '#c9cdd1'; g.beginPath(); g.arc(DX + 46, y + 38, 22, 0, 7); g.fill(); this.texto(si ? '✓' : '…', DX + 46, y + 48, { t: 28, p: 700, c: C.blanco, a: 'center' }); this.texto(t, DX + 90, y + 48, { t: 30, c: si ? C.negro : GRIS }); });
   }
   _hoja_resultado() {
@@ -254,7 +254,8 @@ export class Tablet {
   }
   _hoja_revision() {
     this.texto('Tu revisión', DX, 134, { t: 38, p: 700, f: 'Montserrat' });
-    let y = 196; for (const l of this.e.resumen) { const c = l.ok === undefined ? C.negro : l.ok ? C.verde : C.rojo; this.caja(DX, y - 34, 10, 40, c, 3); y = this.texto(l.t, DX + 28, y, { t: 29, max: DW - 40, alto: 38 }) + 20; }
+    { const s = this.sobre === 'frenada'; this.caja(DX + DW - 300, 98, 300, 58, s ? C.negro : C.interfaz); this.texto('Ver la frenada', DX + DW - 150, 137, { t: 28, p: 700, f: 'Montserrat', c: s ? C.interfaz : C.negro, a: 'center' }); this.botones.push({ id: 'frenada', x: DX + DW - 300, y: 98, w: 300, h: 58 }); }
+    let y = 206; for (const l of this.e.resumen) { const c = l.ok === undefined ? C.negro : l.ok ? C.verde : C.rojo; this.caja(DX, y - 34, 10, 40, c, 3); y = this.texto(l.t, DX + 28, y, { t: 29, max: DW - 40, alto: 38 }) + 20; }
     if (this.firmas.marta && this.e.firmado) { this.caja(DX, 640, DW, 116, C.blanco); g2(this, this.firmas.marta, DX + 40, 648); g2(this, this.firmas.taller, DX + DW - 358, 648); }
   }
 

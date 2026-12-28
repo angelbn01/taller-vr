@@ -94,7 +94,11 @@ export const VOZ = {
   o_presupuesto: 'El otro presupuesto. Estaba comparando precios.',
   o_sonajero: 'El sonajero. En ese coche va un bebé.',
   final: 'Has terminado. Espera un momento, que estoy guardando tus resultados.',
-  c_guardado: 'Listo, ya está guardado. Te cuento cómo ha ido.',
+  c_guardado: 'Listo, ya está guardado.',
+  f_intro: 'Antes de seguir, mira esto. Dos coches iguales, a ochenta por hora y con la calle mojada. El de delante lleva los neumáticos en el límite legal. El del fondo, nuevos. Mira a tu derecha.',
+  f_diez: 'Diez metros más. Y donde el nuevo ya está parado, el otro todavía iba a cuarenta por hora.',
+  f_lenta: 'Míralo otra vez, a cámara lenta.',
+  f_fin: 'Esto es lo que evitas cuando mides bien y lo explicas bien.',
   c_alta: 'Muy buen trabajo. Así da gusto.',
   c_media: 'Vas por buen camino. Con un par de cambios, lo bordas.',
   c_baja: 'No te preocupes, para eso está la práctica. Vamos a ver qué puedes mejorar.',
@@ -132,6 +136,8 @@ export const OBJETOS = { maleta: 'Maleta', factura: 'Factura antigua', hucha: 'H
 export const BUZON = { url: 'https://script.google.com/macros/s/AKfycbxrntALdEvV9AApVXTK-eWWVYENPlpl5RjVhOrogmGwmzTagUf6GEyZywpYPLllNoYBiA/exec' };
 
 // ---------- Conversación con Marta. Su personalidad y las cinco fichas están en marta.md ----------
+// La frenada del final. Metros publicados del ensayo de MIRA a 80 km/h en mojado; 1,6 mm es el límite legal. Si se cambian, revisa también las frases f_ de VOZ.
+export const FRENADA = { velocidad: 80, gastado: 39.5, nuevo: 29.5, mmGastado: 1.6, mmNuevo: 8, fuente: 'Ensayo de MIRA: 80 km/h, en mojado. Cifras aproximadas.' };
 export const PIEZA_NUEVA = { neumatico: 8, pastilla: 11 }; // mm de una pieza nueva, para comparar
 export const IDEAS = ['Pregunta primero. ¿Para qué usa el coche?', 'Enseña antes de hablar de precio.', 'Separa lo urgente de lo que puede esperar.'];
 // Frases fijas de Marta, ya grabadas en voz/marta_*.mp3

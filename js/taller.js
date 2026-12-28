@@ -161,7 +161,7 @@ export function logoApilado(x, px, py, alto, c1 = C.amarillo, c2 = C.blanco) { c
 
 // ---------- Coche ----------
 const RY = 0.36, ELEVADO = 0.79, ANCHO = 0.11; // radio de la rueda, altura del elevador y media anchura del neumático
-let matCoche = null;
+let matCoche = null; export const texturasCoche = () => Object.assign(matCoche.uniforms.map.value, { ruido: matSuelo.uniforms.horm.value }); // para la frenada
 function coche() {
   const g = new THREE.Group(), brazos = new THREE.Mesh(modelo.brazos, matFijo); g.add(new THREE.Mesh(modelo.coche, matCoche), new THREE.Mesh(modelo.ruedas, matFijo), brazos);
   // Volumen sencillo e invisible: basta para saber si la chapa tapa la foto

@@ -9,6 +9,7 @@ import { Tablet } from './tablet.js';
 import { prepararSonido, hablar, hablando, callar, sonido, audio } from './sonido.js';
 import { Mostrador, prepararCharla } from './mostrador.js';
 import { Final } from './final.js';
+import { Frenada } from './frenada.js';
 import { hacerInforme, archivar, puntuar, guardado, alGuardar } from './informe.js';
 import { cargarGuion, refrescarGuion, activas } from './charla.js';
 import { locutor } from './ia.js';
@@ -36,7 +37,7 @@ function asomar(p) { // p: cabeza respecto a la zona
 }
 
 // ---------- Pantalla de la entrada: enseña a marcar la zona y se abre al taller ----------
-const tele = new Tele(escena);
+const tele = new Tele(escena); let frenada = null;
 const rotular = (m) => { if (m.aviso?.startsWith('¡')) sonido.bien(); tele.poner(m); if (zona.dicho !== m.voz) { zona.dicho = m.voz; hablar(m.voz); } };
 // Cartel que sale cuando las gafas abren su menú encima del juego
 const lienzoMenu = Object.assign(document.createElement('canvas'), { width: 1280, height: 720 }), texMenu = new THREE.CanvasTexture(lienzoMenu); texMenu.colorSpace = THREE.SRGBColorSpace;
@@ -149,7 +150,7 @@ let listo = null;
 export const preparar = () => (listo ??= (async () => {
   prepararCharla(); verFichas(); await Promise.all([cargarRecursos(), ...['800 78px Montserrat', '700 38px Montserrat', '600 30px Inter', '400 30px Inter'].map((f) => document.fonts.load(f))]);
   const L = 1.8; fabricar({ a: new V(-L / 2, 0, 0), u: new V(1, 0, 0), n: new V(0, 0, 1), ancho: L, fondo: L, tipo: L < 1.5 ? 'estático' : L <= 2 ? 'compacta' : 'normal' });
-  capturarReflejos(renderer, T); frenoDe(T, PIEZA_NUEVA.pastilla); const mano = guante(true), eti = etiqueta('rojo'); escena.add(mano, eti.grupo); await 0; tele.poner({ titulo: ' ', dibujo: 'gatillo' }); tablet.dibujar();
+  capturarReflejos(renderer, T); frenada ??= new Frenada(escena); frenoDe(T, PIEZA_NUEVA.pastilla); const mano = guante(true), eti = etiqueta('rojo'); escena.add(mano, eti.grupo); await 0; tele.poner({ titulo: ' ', dibujo: 'gatillo' }); tablet.dibujar();
   const antes = []; escena.traverse((o) => { antes.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
   const ojo = new THREE.WebGLRenderTarget(64, 64); ojo.isXRRenderTarget = true; ojo.texture.colorSpace = renderer.outputColorSpace; // se comporta como la imagen de las gafas
   const xr = renderer.xr.enabled; renderer.xr.enabled = false;
@@ -158,7 +159,7 @@ export const preparar = () => (listo ??= (async () => {
   ojo.dispose(); mano.removeFromParent(); liberar(eti.grupo); T.grupo.visible = false;
 })().catch((e) => { listo = null; throw e; }));
 function nuevaPartida(mismo) {
-  final.parar(); mostrador.parar(); vozJefe?.callar(); vozJefe = null; tablet.mostrar(null); tablet.firmas = {}; retratadas.clear();
+  frenada?.parar(); final.parar(); mostrador.parar(); vozJefe?.callar(); vozJefe = null; tablet.mostrar(null); tablet.firmas = {}; retratadas.clear();
   devolver(); anims = []; brillos = []; senalado = null; quitarEtiquetas();
   const g = reanudar; reanudar = null; if (g) mismo = CASOS[g.caso];
   const i = mismo ? CASOS.indexOf(mismo) : elegirCaso(); caso = CASOS[i]; anims = [];
@@ -269,6 +270,7 @@ function gatillo() {
   const m = buena(); if (!m) return;
   if (zona.activa) { sonido.clic(); vibrar(m, 0.4, 40); zona.gatillo(m); return; }
   if (!T || !fase || fase === 'nacer') return;
+  if (frenada?.activa) return frenada.saltar();
   if (dedo.abajo && tablet.sobre) return; // ya lo ha pulsado el dedo
   if (sujeto?.quiz) { const s = sujeto, d = final.destino(m, s, false); if (d) return dejar(s, d); return; }
   if (fase === 'firma') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else escribe = true; return; }
@@ -297,6 +299,7 @@ tablet.alPulsar = (id) => {
   if (id === 'consejos') { opciones.consejos = !opciones.consejos; localStorage.setItem('rodi.consejos', opciones.consejos ? '1' : '0'); return tablet.poner({ consejos: opciones.consejos, ...(!opciones.consejos && tablet.e.aviso?.tipo === 'consejo' ? { aviso: null } : {}) }); }
   if (id === 'saludar') return void mostrador.saludar();
   if (id === 'sin_charla') return mostrador.salir();
+  if (id === 'frenada') { turnoVoz++; callar(); vozJefe?.callar(); vozJefe = null; tablet.poner({ diciendo: null }); return void verFrenada(); }
   if (id === 'pagina') return tablet.poner({ pagina: tablet.siguiente });
   if (id === 'otra_charla') return repetirCharla();
   if (fase === 'firma') return final.pulsar(id);
@@ -361,6 +364,8 @@ alGuardar(({ enviando }) => {
     tablet.poner({ guarda: 'recien' }); setTimeout(() => { if (partida.id === id && tablet.e.guarda === 'recien') tablet.poner({ guarda: 'si' }); }, 2600);
   } else if (!enviando && !tablet.e.valorando) tablet.poner({ guarda: 'no' });
 });
+// La calle mojada: se ve al terminar, con los resultados ya guardados, y otra vez desde «Tu revisión»
+const verFrenada = () => frenada.ver((si) => { T.mundo.visible = !si; tablet.grupo.visible = !si; renderer.xr.setFoveation(si ? 1 : 0.6); });
 // Al terminar, el jefe de taller cuenta en voz alta cómo ha ido: la valoración de la charla, tres consejos y qué repasar.
 let turnoVoz = 0;
 async function aconsejar(quien) {
@@ -371,6 +376,7 @@ async function aconsejar(quien) {
   if (!(await hasta(() => { if (e.guarda === 'guardando' && performance.now() - t0 > 30000) tablet.poner({ guarda: 'sigue' }); return e.guarda !== 'guardando' && !e.valorando && !hablando(); }))) return;
   if (e.guarda === 'recien' || e.guarda === 'si') await fija('c_guardado');
   if (!(await hasta(() => e.guarda !== 'recien'))) return;
+  if (!quien.repite) { await verFrenada(); if (!vivo()) return; }
   const p = puntuar(quien), k = p.total / p.sobre, v = quien.valorado; await fija(k >= 0.75 ? 'c_alta' : k >= 0.45 ? 'c_media' : 'c_baja');
   if (v) {
     await jefe([v.bien, v.dijiste && v.mejor ? `Una cosa. En vez de: ${v.dijiste}. Prueba: ${v.mejor}` : v.mejorar]);
@@ -483,7 +489,7 @@ function mudar(de, a, g) { // lo que estaba en «de» ahora está en «a», gira
   const punto2 = (p) => { const y = p.y; p.sub(de).applyAxisAngle(EJEY, g).add(a); p.y = y + dy; return p; }, dir = (d) => d.applyAxisAngle(EJEY, g);
   sueloY += dy; if (T) { punto2(T.grupo.position); T.grupo.rotation.y += g; }
   if (zonaR && !zona.activa) { punto2(zonaR.a); dir(zonaR.u); dir(zonaR.n); }
-  if (zona.activa) zona.mover(dy, punto2); if (tele.grupo.visible) tele.mover(punto2, g);
+  if (zona.activa) zona.mover(dy, punto2); if (tele.grupo.visible) tele.mover(punto2, g); if (frenada?.grupo.visible) frenada.mover(punto2, g);
 }
 function rescatar(cabeza, giro, dt) { // si aun así el taller queda lejos, vuelve alrededor de la persona
   const p = T.grupo.worldToLocal(cabeza.clone()), m = 1.6, lejos = Math.abs(p.x) > zonaR.ancho / 2 + m || p.z < -m || p.z > zonaR.fondo + m || p.y < 0.2 || p.y > 2.8;
@@ -547,7 +553,7 @@ export async function entrar(alSalir, seguir = false) {
     apuntar();
   });
   Object.assign(medida, { suma: 0, n: 0, peores: 0 });
-  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); vozJefe?.callar(); final.parar(); mostrador.parar(); devolver(); anims = []; velo.visible = false; tele.ocultar(); if (T) T.grupo.visible = false; fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
+  s.addEventListener('end', () => { if (tapada && !motivoFin && performance.now() - tapada < 3000) cortes.pop(); /* salida normal */ sesion = null; if (!fallos.length && !cortes.length) localStorage.removeItem(CLAVE_CAJA); else apuntar(); callar(); vozJefe?.callar(); final.parar(); mostrador.parar(); devolver(); anims = []; velo.visible = false; tele.ocultar(); frenada?.parar(); if (T) T.grupo.visible = false; fase = null; guiarFoto(false); tablet.grupo.visible = previo.visible = false; alSalir?.(); });
   // Vía de imagen clásica, la misma que se prueba en el simulador. La nueva (projection layer) es la sospechosa de que la vista quede vacía tras un corte; sin confirmar.
   try { delete XRWebGLBinding.prototype.createProjectionLayer; } catch { /* no existe */ }
   await renderer.xr.setSession(s);
@@ -600,6 +606,10 @@ function fotograma(t, marco) {
     rayo.visible = !!zona.mira; if (zona.mira) rayo.geometry.setFromPoints([m.posicion, zona.mira]); previo.position.y = zona.suelo;
   } else if (T && fase) {
     orientarReflejos(T);
+    if (frenada?.activa) { // la calle ocupa el sitio del taller; los límites de la zona siguen avisando
+      const q = pose?.transform.orientation; frenada.cada(dt, cabeza, q ? Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.x * q.x)) : 0, sueloY); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); asomar(p); velo.position.copy(cabeza); }
+      rayo.visible = punto.visible = false; return;
+    }
     if (fase === 'nacer') { if (!tele.portal || tele.portal.paso > 0) nacer += dt; if (nacimiento(nacer)) { tablet.grupo.visible = true; ir(alNacer); if (alNacer !== 'orden') avisar('Seguimos donde lo dejaste.', 'bien'); } }
     T.marta.cada(dt); if (['charla', 'firma', 'cuestionario'].includes(fase)) mostrador.cada(dt, cabeza, pose && new THREE.Quaternion().copy(pose.transform.orientation)); else if (cabeza) T.marta.mirar(cabeza); if (cabeza) { const p = T.grupo.worldToLocal(cabeza.clone()); rejilla.userData.cada(p); if (tele.portal) velo.visible = false; else asomar(p); velo.position.copy(cabeza); }
     const o = otra();
@@ -629,4 +639,4 @@ function fotograma(t, marco) {
 escena.add(rayo); rayo.frustumCulled = false;
 
 // Acceso para las pruebas automáticas
-window.juego = { tele, saltar: (f) => ir(f), montar, aroFoto, get viendo() { return viendo; }, get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, mostrador, final, opciones, fotoSola, THREE, ocio: (s) => { ocio = s; }, fantasma };
+window.juego = { tele, get frenada() { return frenada; }, verFrenada, saltar: (f) => ir(f), montar, aroFoto, get viendo() { return viendo; }, get fase() { return fase; }, get T() { return T; }, get partida() { return partida; }, get sujeto() { return sujeto; }, tablet, zona, renderer, escena, manos, medida, wp, objetivoFoto, mirarFoto, mostrador, final, opciones, fotoSola, THREE, ocio: (s) => { ocio = s; }, fantasma };
