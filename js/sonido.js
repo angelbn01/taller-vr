@@ -26,6 +26,7 @@ export function hablar(id, despues = false) {
   if (sonando) { const f = sonando; sonando = null; f.stop(); }
   decir(id);
 }
+export const hablando = () => !!(sonando || pedida || cola.length);
 export function callar() { cola = []; pedida = null; if (sonando) { const f = sonando; sonando = null; f.stop(); } }
 
 function tono(f, dur, { tipo = 'sine', v = 0.15, a = 0, hasta = f } = {}) {

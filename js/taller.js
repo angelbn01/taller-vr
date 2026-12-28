@@ -233,10 +233,10 @@ export function etiqueta(id) {
   return { id, tipo: 'etiqueta', grupo: g, malla };
 }
 let matGuante = null; // las dos manos comparten material
-export function guante(derecha, material) { // dos posturas: mano abierta y agarrando
-  const g = new THREE.Group(); g.scale.x = derecha ? 1 : -1; let cerrada = false, mano, puno;
-  g.userData.cerrar = (si) => { cerrada = si; if (mano) { mano.visible = !si; puno.visible = si; } };
-  cargarRecursos().then(() => { const mat = material || (matGuante ??= brillante({}, true)); mano = new THREE.Mesh(modelo.mano, mat); puno = new THREE.Mesh(modelo.puno, mat); g.add(mano, puno); g.userData.cerrar(cerrada); }).catch(() => {});
+export function guante(derecha, material) { // tres posturas: mano abierta, agarrando y señalando con el índice
+  const g = new THREE.Group(); g.scale.x = derecha ? 1 : -1; let postura = 'mano', manos = null;
+  g.userData.cerrar = (si, senala) => { postura = si ? 'puno' : senala ? 'indice' : 'mano'; if (manos) for (const k in manos) manos[k].visible = k === postura; };
+  cargarRecursos().then(() => { const mat = material || (matGuante ??= brillante({}, true)); manos = Object.fromEntries(['mano', 'puno', 'indice'].map((k) => [k, new THREE.Mesh(modelo[k], mat)])); for (const k in manos) { g.add(manos[k]); manos[k].visible = k === postura; } }).catch(() => {});
   return g;
 }
 

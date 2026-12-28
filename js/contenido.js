@@ -72,7 +72,7 @@ export const VOZ = {
   fin: 'Buen trabajo. Marta te espera en el mostrador.',
   firma_quita: 'Quita del presupuesto lo que Marta no ha aceptado.',
   firma_pasa: 'Ahora estira el brazo y pásale la tablet, para que firme.',
-  firma_tu: 'Te toca firmar a ti. Apunta al recuadro, mantén el gatillo y dibuja tu firma.',
+  firma_tu: 'Te toca firmar a ti. Apoya el bolígrafo en el recuadro y dibuja tu firma.',
   firma_envia: 'Quiere pensárselo. Envíale el presupuesto con las fotos.',
   firma_adios: 'Marta se ha ido. Vamos a ver qué ha pasado.',
   q1: 'Aquí tienes cuatro pastillas. Coge las que ya no pueden seguir en un coche y tíralas al contenedor.',
@@ -93,11 +93,19 @@ export const VOZ = {
   o_reloj: 'El reloj. No tenía tiempo que perder.',
   o_presupuesto: 'El otro presupuesto. Estaba comparando precios.',
   o_sonajero: 'El sonajero. En ese coche va un bebé.',
-  final: 'Has terminado. Mira tu resultado en la tablet.',
+  final: 'Has terminado. Espera un momento, que estoy guardando tus resultados.',
+  c_guardado: 'Listo, ya está guardado. Te cuento cómo ha ido.',
+  c_alta: 'Muy buen trabajo. Así da gusto.',
+  c_media: 'Vas por buen camino. Con un par de cambios, lo bordas.',
+  c_baja: 'No te preocupes, para eso está la práctica. Vamos a ver qué puedes mejorar.',
+  c_charla: 'Un consejo para la charla: pregunta primero, enseña la foto, explícalo con palabras sencillas y deja el precio para el final.',
+  c_revision: 'En la revisión, ve con calma: mide bien los tres puntos y mira la tabla antes de elegir la etiqueta.',
+  c_cuestionario: 'Y repasa lo que Marta te ha contado. Lo que le preocupa es lo que más ayuda a decidir.',
+  c_fin: 'Eso es todo. Cuando quieras, repite la charla o empieza otra partida.',
 };
 
 export const INSTRUCCIONES = {
-  orden: 'Lee la orden. Apunta al botón y aprieta el gatillo.',
+  orden: 'Lee la orden y toca «Empezar revisión».',
   medir: 'Apunta al medidor del carro y aprieta el gatillo. Después, apoya la punta en cada círculo.',
   foto_neumatico: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, aprieta el gatillo.',
   tornillos: 'Apunta a la pistola y aprieta el gatillo. Después, toca cada tornillo: gira sola.',
@@ -105,7 +113,7 @@ export const INSTRUCCIONES = {
   pastilla: 'Apunta a la galga y aprieta el gatillo. Después, apoya la punta en el círculo.',
   foto_pastilla: 'Apunta con la tablet al círculo amarillo. Cuando se ponga verde, aprieta el gatillo.',
   urgencia: 'Coge una etiqueta con el gatillo. Apunta a la rueda y aprieta otra vez. Repite con la pastilla.',
-  presupuesto: 'Apunta a un trabajo y aprieta el gatillo para añadirlo o quitarlo.',
+  presupuesto: 'Toca un trabajo con el dedo, o apunta y aprieta el gatillo, para añadirlo o quitarlo.',
 };
 
 // ---------- Cuestionario con objetos ----------

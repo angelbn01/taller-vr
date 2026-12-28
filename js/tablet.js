@@ -46,6 +46,8 @@ export class Tablet {
     this.diana = new THREE.Mesh(new THREE.RingGeometry(0.007, 0.011, 24), this.marca); this.diana.renderOrder = 6; this.guia.add(this.diana);
     this.flecha = new THREE.Mesh(new THREE.CircleGeometry(0.013, 3), this.marca); this.flecha.renderOrder = 6; this.guia.add(this.flecha);
     this.grupo.add(this.guia);
+    // Aro que gira mientras se guardan los resultados: es una pieza aparte para no repintar la pantalla
+    this.giro = new THREE.Mesh(new THREE.RingGeometry(0.0225, 0.0275, 48, 1, 0, 4.6), new THREE.MeshBasicMaterial({ color: C.interfaz })); this.giro.position.set(((DX + DW / 2) / W - 0.5) * ANCHO, (0.5 - 250 / H) * ALTO, 0.0015); this.giro.visible = false; this.grupo.add(this.giro);
     // Papel de la firma: va aparte y es pequeño, para que escribir no obligue a repintar toda la tablet
     this.hoja = Object.assign(document.createElement('canvas'), { width: DW, height: 250 }); this.texHoja = new THREE.CanvasTexture(this.hoja); Object.assign(this.texHoja, { colorSpace: THREE.SRGBColorSpace, generateMipmaps: false, minFilter: THREE.LinearFilter });
     this.papel = new THREE.Mesh(new THREE.PlaneGeometry((DW / W) * ANCHO, (250 / H) * ALTO), new THREE.MeshBasicMaterial({ map: this.texHoja })); this.papel.visible = false; this.grupo.add(this.papel);
@@ -107,7 +109,7 @@ export class Tablet {
       else this.texto(String(i + 1), 52, y + 41, { t: 26, p: 700, c: actual ? C.interfaz : C.negro, a: 'center' });
       this.texto(p, 88, y + 41, { t: 29, p: actual ? 700 : 600, c: hecho || actual ? C.negro : GRIS });
     });
-    this[`_${e.modo}`]();
+    this[`_${e.modo}`](); this.giro.visible = e.modo === 'fin' && e.guarda === 'guardando';
     if (e.aviso) {
       const color = { bien: C.verde, mal: C.rojo, consejo: C.interfaz }[e.aviso.tipo] || C.negro;
       this.caja(DX, 766, DW, 98, color); g.font = '600 29px Inter';
@@ -124,7 +126,7 @@ export class Tablet {
     for (const [a, b] of [['Clienta', ORDEN.clienta], ['Vehículo', ORDEN.vehiculo], ['Kilómetros', ORDEN.km], ['Trabajo', ORDEN.motivo]]) { this.texto(a, DX + 28, y, { t: 27, p: 400, c: GRIS }); y = this.texto(b, DX + 200, y, { t: 30, max: DW - 225 }) + 18; }
     this.texto(ORDEN.nota, DX + 28, y + 8, { t: 27, p: 400, max: DW - 56 });
     this.boton('empezar', 'Empezar revisión', DX, 590, DW - 300, 110); this.boton('zona', 'Cambiar zona', DX + DW - 286, 590, 286, 110);
-    if (!this.e.aviso) this.texto('Solo necesitas un botón: el gatillo, bajo tu dedo índice. Apunta y apriétalo.', DX, 750, { t: 30, max: DW, alto: 40 });
+    if (!this.e.aviso) this.texto('Toca los botones con el dedo índice, o apunta y aprieta el gatillo.', DX, 750, { t: 30, max: DW, alto: 40 });
   }
   _medir() {
     this.titulo('Medir el neumático', INSTRUCCIONES.medir);
@@ -191,7 +193,7 @@ export class Tablet {
       const y = lista(dentro, y0, !bien); this.texto(`Total: ${TRABAJOS.filter((k) => dentro.includes(k.id)).reduce((s, k) => s + k.precio, 0)} €`, DX + DW - 24, y + 38, { t: 40, p: 800, f: 'Montserrat', a: 'right' });
       if (decision === 'solo_neumaticos') this.texto('Queda anotado: frenos pendientes.', DX + 4, y + 36, { t: 26, p: 400, c: GRIS });
     } else if (f === 'tu') {
-      this.texto('Firma tú, como taller', DX, 134, { t: 38, p: 700, f: 'Montserrat' }); this.texto('Apunta al recuadro, mantén el gatillo y dibuja.', DX, 182, { t: 30, p: 400 });
+      this.texto('Firma tú, como taller', DX, 134, { t: 38, p: 700, f: 'Montserrat' }); this.texto('Apoya el bolígrafo en el recuadro y firma, o apunta con el gatillo.', DX, 182, { t: 30, p: 400 });
       this.caja(DX, 212, DW, 112, C.blanco); this.texto('Marta ya ha firmado', DX + 24, 276, { t: 28, p: 400 }); if (this.firmas.marta) g.drawImage(this.firmas.marta, DX + DW - 340, 218);
       this.boton('firma_borrar', 'Borrar', DX, 620, 240, 100); if (this.e.firmado) this.boton('firma_lista', 'Ya está', DX + 256, 620, DW - 256, 100);
     } else if (f === 'envia' || f === 'enviado') {
@@ -213,10 +215,16 @@ export class Tablet {
   // Ficha final: una hoja de resultado y, con «Ver más», los consejos, lo que se evalúa y la revisión
   _fin() {
     const c = this.e.charla, hojas = ['resultado', ...(c ? ['consejos', 'puntos'] : []), 'revision'], i = Math.max(0, hojas.indexOf(this.e.pagina)); this.siguiente = hojas[(i + 1) % hojas.length];
-    const s = this.e.guarda; if (s === 'si' || s === 'no') this.texto(s === 'si' ? '✓ Resultados guardados' : 'Sin conexión: sigo intentando guardar', 960, 50, { t: 24, c: s === 'si' ? '#7ddc9f' : C.interfaz, a: 'right' });
-    this[`_hoja_${hojas[i]}`](); if (s === 'guardando' || s === 'recien') { const x = DX + 212, w = DW - 212, ya = s === 'recien'; this.boton('pagina', i === hojas.length - 1 ? 'Volver' : 'Ver más', DX, 776, 200, 88); this.caja(x, 776, w, 88, ya ? C.verde : C.negro); this.texto(ya ? '✓ Resultados guardados' : 'Guardando resultados…', x + w / 2, ya ? 831 : 816, { t: 30, p: 700, f: 'Montserrat', c: C.blanco, a: 'center' }); if (!ya) this.texto('Espera un momento, no te quites las gafas', x + w / 2, 848, { t: 22, p: 400, c: C.blanco, a: 'center' }); return; }
+    const s = this.e.guarda; if (s === 'guardando' || s === 'recien') return this._guardando(s === 'recien', c);
+    if (s) this.texto({ si: '✓ Resultados guardados', no: 'Sin conexión: sigo intentando guardar', sigue: 'Guardando resultados…' }[s], 960, 50, { t: 24, c: s === 'si' ? '#7ddc9f' : C.interfaz, a: 'right' });
+    this[`_hoja_${hojas[i]}`]();
     const n = c && this.e.clave !== false ? 3 : 2, w = (DW - 12 * (n - 1)) / n;
     [['pagina', i === hojas.length - 1 ? 'Volver' : 'Ver más'], ...(n === 3 ? [['otra_charla', 'Repetir charla']] : []), ['repetir', 'Otra partida']].forEach(([id, t], k) => { const x = DX + k * (w + 12), s = this.sobre === id; this.caja(x, 776, w, 88, s ? C.negro : k ? C.interfaz : C.blanco); this.texto(t, x + w / 2, 831, { t: 29, p: 700, f: 'Montserrat', c: s ? C.interfaz : C.negro, a: 'center' }); this.botones.push({ id, x, y: 776, w, h: 88 }); });
+  }
+  _guardando(ya, c) { // ocupa toda la hoja hasta que Google confirma
+    const g = this.x, x = DX + DW / 2; if (ya) { g.fillStyle = C.verde; g.beginPath(); g.arc(x, 250, 100, 0, 7); g.fill(); g.strokeStyle = C.blanco; g.lineWidth = 20; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(x - 46, 254); g.lineTo(x - 12, 288); g.lineTo(x + 48, 218); g.stroke(); g.lineCap = 'butt'; g.lineJoin = 'miter'; }
+    this.texto(ya ? 'Resultados guardados' : 'Guardando resultados…', x, 428, { t: 46, p: 800, f: 'Montserrat', a: 'center' }); this.texto(ya ? 'Ahora te cuento cómo ha ido.' : 'Espera un momento, no te quites las gafas.', x, 478, { t: 29, p: 400, c: GRIS, a: 'center' });
+    [['Partida terminada', true], ...(c?.turnos ? [['El jefe de taller valora tu charla', !this.e.valorando]] : []), ['Guardado en Google', ya]].forEach(([t, si], i) => { const y = 530 + i * 88; this.caja(DX, y, DW, 76, C.blanco); g.fillStyle = si ? C.verde : '#c9cdd1'; g.beginPath(); g.arc(DX + 46, y + 38, 22, 0, 7); g.fill(); this.texto(si ? '✓' : '…', DX + 46, y + 48, { t: 28, p: 700, c: C.blanco, a: 'center' }); this.texto(t, DX + 90, y + 48, { t: 30, c: si ? C.negro : GRIS }); });
   }
   _hoja_resultado() {
     const { charla: c, valora: v, valorando, puntos: p } = this.e, g = this.x;
@@ -236,7 +244,7 @@ export class Tablet {
     g.strokeStyle = C.negro; g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); c.confianza.forEach((k, i) => g[i ? 'lineTo' : 'moveTo'](X(i), Yy(k))); g.stroke(); c.confianza.forEach((k, i) => { const d = i ? k - c.confianza[i - 1] : 0; g.fillStyle = d > 0 ? C.verde : d < 0 ? C.rojo : C.negro; g.beginPath(); g.arc(X(i), Yy(k), 9, 0, 7); g.fill(); });
     let y = 440; const peor = c.lineas.reduce((a, l, i) => { const d = l.c === undefined ? 0 : l.c - (c.lineas.slice(0, i).findLast((k) => k.c !== undefined)?.c ?? l.c); return d < a.d ? { d, i } : a; }, { d: 0 }), dicho = peor.i && c.lineas.slice(0, peor.i).findLast((l) => l.quien === 'Mecánico' && l.t);
     y = this.texto(dicho ? `Donde más bajó: «${corto(dicho.t, 95)}»` : 'No bajó en ningún momento.', DX, y, { t: 26, p: 400, max: DW, alto: 34 }) + 16;
-    this.texto('Para la próxima vez', DX, y + 14, { t: 30, p: 700, f: 'Montserrat' }); y += 34; (v?.consejos || IDEAS).slice(0, 3).forEach((t, i) => { this.caja(DX, y, DW, 74, C.blanco); g.fillStyle = C.interfaz; g.beginPath(); g.arc(DX + 40, y + 37, 22, 0, 7); g.fill(); this.texto(String(i + 1), DX + 40, y + 47, { t: 28, p: 700, a: 'center' }); g.font = '600 26px Inter'; const dos = g.measureText(t).width > DW - 100; this.texto(corto(t, 105), DX + 80, y + (dos ? 32 : 46), { t: dos ? 24 : 26, max: DW - 96, alto: 29 }); y += 82; });
+    this.texto('Para la próxima vez', DX, y + 14, { t: 30, p: 700, f: 'Montserrat' }); y += 34; (v?.consejos || IDEAS).slice(0, 3).forEach((t, i) => { const dice = this.e.diciendo === i; this.caja(DX, y, DW, 74, dice ? C.interfaz : C.blanco); g.fillStyle = dice ? C.blanco : C.interfaz; g.beginPath(); g.arc(DX + 40, y + 37, 22, 0, 7); g.fill(); this.texto(String(i + 1), DX + 40, y + 47, { t: 28, p: 700, a: 'center' }); g.font = '600 26px Inter'; const dos = g.measureText(t).width > DW - 100; this.texto(corto(t, 105), DX + 80, y + (dos ? 32 : 46), { t: dos ? 24 : 26, max: DW - 96, alto: 29 }); y += 82; });
   }
   _hoja_puntos() {
     const { charla: c, valorando } = this.e, g = this.x; this.texto('Lo que se evalúa', DX, 134, { t: 38, p: 700, f: 'Montserrat' }); let y = 160;
@@ -252,13 +260,16 @@ export class Tablet {
 
   // ---------- Puntero ----------
   tocar(rayo) { // devuelve el punto de impacto y actualiza lo señalado
-    const h = rayo.intersectObject(this.pantalla)[0];
-    const p = h && { x: h.uv.x * W, y: (1 - h.uv.y) * H };
-    const b = p && this.botones.find((k) => p.x > k.x && p.x < k.x + k.w && p.y > k.y && p.y < k.y + k.h);
-    this.punto = p; this.lejos = h?.distance;
+    const h = rayo.intersectObject(this.pantalla)[0]; this.lejos = h?.distance;
+    this._senala(h && { x: h.uv.x * W, y: (1 - h.uv.y) * H }); return h?.point || null;
+  }
+  // Con el dedo: p es la yema respecto a la pantalla (z, lo que falta para tocarla). Los botones admiten un poco de margen
+  tocarDedo(p) { this.lejos = Math.max(0, p.z); this._senala({ x: (p.x / ANCHO + 0.5) * W, y: (0.5 - p.y / ALTO) * H }, 16); return this.pantalla.localToWorld(new V(THREE.MathUtils.clamp(p.x, -ANCHO / 2, ANCHO / 2), THREE.MathUtils.clamp(p.y, -ALTO / 2, ALTO / 2), 0.001)); }
+  alcance(p, m = 0.02) { return Math.abs(p.x) < ANCHO / 2 + m && Math.abs(p.y) < ALTO / 2 + m; }
+  _senala(p, m = 0) {
+    const en = (k, m) => p.x > k.x - m && p.x < k.x + k.w + m && p.y > k.y - m && p.y < k.y + k.h + m, b = p && (this.botones.find((k) => en(k, 0)) || (m ? this.botones.find((k) => en(k, m)) : null)); this.punto = p || undefined;
     if ((b?.id || null) !== this.sobre) { this.sobre = b?.id || null; this.sucia = true; }
     if (this.arrastre && p) { Object.assign(this.arrastre, p); this.sucia = true; }
-    return h?.point || null;
   }
   pulsar() { // true si la pulsación era para la tablet
     if (!this.punto) return false;

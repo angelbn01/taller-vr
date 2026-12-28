@@ -6,7 +6,7 @@ import { Zona } from './zona.js';
 import { Tele, pintarPantalla } from './tele.js';
 import { cargarRecursos, situarTaller, ajustarTaller, orientarReflejos, capturarReflejos, renovarTaller, piezaNueva, frenoDe, crearTaller, crearRejilla, guante, etiqueta } from './taller.js';
 import { Tablet } from './tablet.js';
-import { prepararSonido, hablar, callar, sonido, audio } from './sonido.js';
+import { prepararSonido, hablar, hablando, callar, sonido, audio } from './sonido.js';
 import { Mostrador, prepararCharla } from './mostrador.js';
 import { Final } from './final.js';
 import { hacerInforme, archivar, puntuar, guardado, alGuardar } from './informe.js';
@@ -68,7 +68,7 @@ function moverManos() {
     m.rayo.matrix.decompose(m.posicion, m.grupo.quaternion, e);
     m.direccion.set(0, 0, -1).applyQuaternion(m.grupo.quaternion);
     m.agarre.matrix.decompose(m.posicion, new THREE.Quaternion(), e); // sitio del puño, orientación de puntería
-    m.guante.userData.cerrar(m === buena() ? (!!sujeto && !sujeto.rueda) || !!final.lapiz?.visible : tablet.grupo.visible);
+    m.guante.userData.cerrar(m === buena() ? (!!sujeto && !sujeto.rueda) || !!final.lapiz?.visible : tablet.grupo.visible, m === buena() && dedo.cerca);
     m.grupo.position.copy(m.posicion); m.grupo.updateMatrixWorld(true);
   }
 }
@@ -164,7 +164,7 @@ function nuevaPartida(mismo) {
   const i = mismo ? CASOS.indexOf(mismo) : elegirCaso(); caso = CASOS[i]; anims = [];
   fabricar(zonaR); renovarTaller(T, caso); situarTaller(T, zonaR); T.grupo.position.y = sueloY; T.grupo.visible = true;
   partida = { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), caso: i + 1, examen: opciones.examen, inicio: performance.now(), medidas: {}, pastilla: null, fotos: { neumatico: 0, pastilla: 0 }, fallosUrgencia: { neumatico: 0, pastilla: 0 }, etiquetas: {}, fallosHerramienta: 0 };
-  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, consejos: opciones.consejos, aviso: null, ver: null, mira: false, salir: false, charla: null, valora: null, firmado: false, pagina: null, guarda: null }); verFichas().then(() => verFichas(refrescarGuion));
+  Object.assign(tablet.e, { medidas: partida.medidas, pastilla: caso.pastilla, etiquetas: partida.etiquetas, dentro: [], examen: opciones.examen, diciendo: null, consejos: opciones.consejos, aviso: null, ver: null, mira: false, salir: false, charla: null, valora: null, firmado: false, pagina: null, guarda: null }); verFichas().then(() => verFichas(refrescarGuion));
   T.rueda.puntos.forEach((p) => { p.visible = false; }); T.freno.anillo.visible = false;
   alNacer = g ? g.fase : 'orden'; if (g) restaurar(g);
   nacer = 0; fase = 'nacer'; tablet.grupo.visible = false; nacimiento(0);
@@ -269,6 +269,7 @@ function gatillo() {
   const m = buena(); if (!m) return;
   if (zona.activa) { sonido.clic(); vibrar(m, 0.4, 40); zona.gatillo(m); return; }
   if (!T || !fase || fase === 'nacer') return;
+  if (dedo.abajo && tablet.sobre) return; // ya lo ha pulsado el dedo
   if (sujeto?.quiz) { const s = sujeto, d = final.destino(m, s, false); if (d) return dejar(s, d); return; }
   if (fase === 'firma') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else escribe = true; return; }
   if (fase === 'charla') { if (tablet.punto && tablet.sobre) { sonido.clic(); vibrar(m, 0.3, 30); tablet.pulsar(); } else mostrador.pulsar(); return; }
@@ -281,6 +282,17 @@ function gatillo() {
 let escribe = false;
 function dejar(s, d) { sujeto = null; final.soltar(s, d, llevar, (o) => llevar(o.grupo, o.casa, CERO.clone(), QUIETO.clone(), 0.35)); progreso(); }
 function soltarGatillo() { escribe = false; tablet.soltar(); mostrador.soltar(); }
+// Tocar la tablet con el dedo índice (o con la punta del bolígrafo al firmar): se pulsa al llegar a la pantalla y hay que separarse para pulsar otra vez.
+const dedo = { cerca: false, armado: false, abajo: false };
+function alejar() { if (dedo.abajo) tablet.soltar(); dedo.cerca = dedo.armado = dedo.abajo = false; }
+function conDedo(b) { // devuelve dónde queda el dedo sobre la pantalla, o null si está lejos
+  const boli = !!final.lapiz?.visible, s = b.lado === 'left' ? 1 : -1, p = tablet.pantalla.worldToLocal(b.grupo.localToWorld(boli ? new V(0, 0, -final.punta) : new V(s * 0.0338, -0.009, -0.0885))), frente = -b.direccion.dot(new V(0, 0, 1).transformDirection(tablet.pantalla.matrixWorld));
+  if (!tablet.alcance(p) || p.z > (dedo.cerca ? 0.13 : 0.1) || p.z < (dedo.abajo ? -0.12 : -0.05) || frente < 0.1 || (!dedo.cerca && p.z < 0.012)) { alejar(); return null; }
+  dedo.cerca = true; const donde = boli ? tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)) : tablet.tocarDedo(p);
+  if (p.z > 0.014) { if (dedo.abajo) { dedo.abajo = false; tablet.soltar(); } dedo.armado = true; }
+  else if (p.z <= 0.002 && dedo.armado) { dedo.armado = false; dedo.abajo = true; if (tablet.sobre) { sonido.clic(); vibrar(b, 0.5, 35); progreso(); tablet.pulsar(); } }
+  return donde;
+}
 tablet.alPulsar = (id) => {
   if (id === 'consejos') { opciones.consejos = !opciones.consejos; localStorage.setItem('rodi.consejos', opciones.consejos ? '1' : '0'); return tablet.poner({ consejos: opciones.consejos, ...(!opciones.consejos && tablet.e.aviso?.tipo === 'consejo' ? { aviso: null } : {}) }); }
   if (id === 'saludar') return void mostrador.saludar();
@@ -328,7 +340,7 @@ const mostrador = new Mostrador({ escena, tablet, avisar, opciones, vibrar: (f, 
 const final = new Final({ escena, tablet, mostrador, avisar, vibrar: (f, ms) => vibrar(buena(), f, ms), alTerminar: () => ir(fase === 'firma' && !partida.quiz?.length ? 'cuestionario' : 'fin') });
 let fichas = [1]; const verFichas = (pide = cargarGuion) => pide().then((G) => { fichas = activas(G).map((f) => f.n); }).catch(() => {});
 function repetirCharla() { // otra charla con la misma Marta, sin repetir la revisión ni el cuestionario
-  callar(); vozJefe?.callar(); vozJefe = null; final.parar(); Object.assign(partida, { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), inicio: performance.now(), charla: null, valora: null, valorado: null, repite: true, pasos: [], errores: [] }); Object.assign(tablet.e, { charla: null, valora: null, firmado: false, pagina: null, salir: false, guarda: null }); ir('charla');
+  callar(); vozJefe?.callar(); vozJefe = null; final.parar(); Object.assign(partida, { id: crypto.randomUUID().slice(0, 8), fecha: new Date().toISOString(), inicio: performance.now(), charla: null, valora: null, valorado: null, repite: true, pasos: [], errores: [] }); Object.assign(tablet.e, { charla: null, valora: null, firmado: false, pagina: null, salir: false, guarda: null, diciendo: null }); ir('charla');
 }
 function elegirFicha() { // la primera partida, siempre la 1; después al azar sin repetir. En modo examen se puede fijar
   if (opciones.examen && fichas.includes(opciones.ficha)) return opciones.ficha;
@@ -337,17 +349,38 @@ function elegirFicha() { // la primera partida, siempre la 1; después al azar s
 }
 function terminarCharla(p) { // la hoja final; la valoración del jefe suele estar lista cuando acaba el cuestionario
   tablet.mostrar(null); final.grupo.visible = false; const c = partida.charla, quien = partida, min = (performance.now() - partida.inicio) / 60000, listo = () => archivar(hacerInforme(quien, caso, min), true);
-  Object.assign(p, { charla: c, pagina: null, guarda: BUZON.url ? 'guardando' : null, valora: quien.valorado || null, valorando: !!c?.turnos && !quien.valorado && !!quien.valora?.then, puntos: puntuar(quien), firmado: !!quien.firmado }); if (!p.valorando) { listo(); return c && quien.valorado ? felicitar(quien.valorado) : null; }
+  Object.assign(p, { charla: c, pagina: null, guarda: BUZON.url ? 'guardando' : null, valora: quien.valorado || null, valorando: !!c?.turnos && !quien.valorado && !!quien.valora?.then, puntos: puntuar(quien), firmado: !!quien.firmado }); aconsejar(quien); if (!p.valorando) return listo();
   archivar(hacerInforme(quien, caso, min), false);
-  quien.valora.then((v) => { listo(); if (partida !== quien || fase !== 'fin') return; tablet.poner({ valora: v, valorando: false, puntos: puntuar(quien) }); if (v) felicitar(v); });
+  quien.valora.then((v) => { listo(); if (partida !== quien || fase !== 'fin') return; tablet.poner({ valora: v, valorando: false, puntos: puntuar(quien) }); });
 }
-// En la hoja final: «Guardando resultados…» hasta que Google confirma
+// En la hoja final: «Guardando resultados…» a toda la pantalla hasta que Google confirma. Si tarda mucho, deja ver la nota y sigue guardando.
 alGuardar(({ enviando }) => {
-  if (fase !== 'fin' || !tablet.e.guarda) return; const g = tablet.e.guarda;
-  if (guardado(partida.id)) { if (g === 'recien' || g === 'si') return; const id = partida.id; tablet.poner({ guarda: 'recien' }); setTimeout(() => { if (partida.id === id && tablet.e.guarda === 'recien') tablet.poner({ guarda: 'si' }); }, 3000); }
-  else if (!enviando && !tablet.e.valorando) tablet.poner({ guarda: 'no' });
+  if (fase !== 'fin' || !tablet.e.guarda) return; const g = tablet.e.guarda, id = partida.id;
+  if (guardado(id)) {
+    if (g === 'recien' || g === 'si') return; sonido.bien(); vibrar(buena(), 0.6, 90); if (g !== 'guardando') return tablet.poner({ guarda: 'si' });
+    tablet.poner({ guarda: 'recien' }); setTimeout(() => { if (partida.id === id && tablet.e.guarda === 'recien') tablet.poner({ guarda: 'si' }); }, 2600);
+  } else if (!enviando && !tablet.e.valorando) tablet.poner({ guarda: 'no' });
 });
-function felicitar(v) { vozJefe = locutor(IA.vozMecanico, audio(), audio().destination); const j = vozJefe; setTimeout(() => { if (vozJefe !== j || fase !== 'fin') return; j.decir(v.bien); j.decir(v.dijiste && v.mejor ? `Una cosa. En vez de: ${v.dijiste}. Prueba: ${v.mejor}` : v.mejorar); j.fin().catch(() => {}); }, 3200); } // después de «Has terminado»
+// Al terminar, el jefe de taller cuenta en voz alta cómo ha ido: la valoración de la charla, tres consejos y qué repasar.
+let turnoVoz = 0;
+async function aconsejar(quien) {
+  const n = ++turnoVoz, id = quien.id, e = tablet.e, t0 = performance.now(), vivo = () => n === turnoVoz && partida === quien && quien.id === id && fase === 'fin' && !!sesion, espera = (ms) => new Promise((r) => setTimeout(r, ms));
+  const hasta = async (f) => { do await espera(120); while (vivo() && !f()); return vivo(); };
+  const fija = async (k) => { if (!vivo()) return; hablar(k); await hasta(() => !hablando()); };
+  const jefe = async (frases, alEmpezar) => { if (!vivo()) return; const j = (vozJefe = locutor(IA.vozMecanico, audio(), audio().destination, () => vivo() && alEmpezar?.())); for (const f of frases) if (f) j.decir(f); try { await j.fin(); } catch (x) { console.warn('consejos:', x.message); } };
+  if (!(await hasta(() => { if (e.guarda === 'guardando' && performance.now() - t0 > 30000) tablet.poner({ guarda: 'sigue' }); return e.guarda !== 'guardando' && !e.valorando && !hablando(); }))) return;
+  if (e.guarda === 'recien' || e.guarda === 'si') await fija('c_guardado');
+  if (!(await hasta(() => e.guarda !== 'recien'))) return;
+  const p = puntuar(quien), k = p.total / p.sobre, v = quien.valorado; await fija(k >= 0.75 ? 'c_alta' : k >= 0.45 ? 'c_media' : 'c_baja');
+  if (v) {
+    await jefe([v.bien, v.dijiste && v.mejor ? `Una cosa. En vez de: ${v.dijiste}. Prueba: ${v.mejor}` : v.mejorar]);
+    if (vivo() && !e.pagina) tablet.poner({ pagina: 'consejos' });
+    for (const [i, c] of (v.consejos || []).slice(0, 3).entries()) await jefe([`${['Primer consejo', 'Segundo consejo', 'Y el último'][i]}: ${c}`], () => tablet.poner({ diciendo: i }));
+    if (vivo()) tablet.poner({ diciendo: null });
+  } else if (quien.charla) await fija('c_charla');
+  if (p.revision < 30) await fija('c_revision'); if (p.cuestionario < 15) await fija('c_cuestionario');
+  await fija('c_fin');
+}
 let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
 
 // ---------- Contactos de las herramientas ----------
@@ -574,8 +607,8 @@ function fotograma(t, marco) {
     if (o) { const s = opciones.zurdo ? -1 : 1; tablet.grupo.quaternion.copy(o.grupo.quaternion).multiply(new THREE.Quaternion().setFromAxisAngle(new V(1, 0, 0), inclActual)); tablet.grupo.position.copy(new V(s * 0.215, 0.035, -0.07).applyQuaternion(o.grupo.quaternion)).add(o.posicion); tablet.grupo.updateMatrixWorld(true); if (fase === 'charla' || fase === 'firma') mostrador.girar(dt, o, cabeza); }
     if (fase !== 'nacer') {
       const b = buena(); let toca = null;
-      if (b && !sujeto && tablet.grupo.visible) toca = tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)); else { tablet.punto = null; if (tablet.sobre) { tablet.sobre = null; tablet.sucia = true; } }
-      rayo.visible = punto.visible = !!toca; if (toca) { punto.position.copy(toca); rayo.geometry.setFromPoints([b.posicion, toca]); }
+      if (b && !sujeto && tablet.grupo.visible) toca = conDedo(b) || tablet.tocar(new THREE.Raycaster(b.posicion, b.direccion, 0.02, 1.5)); else { alejar(); tablet.punto = null; if (tablet.sobre) { tablet.sobre = null; tablet.sucia = true; } }
+      punto.visible = !!toca; rayo.visible = !!toca && (!dedo.cerca || !!final.lapiz?.visible); if (tablet.giro.visible) tablet.giro.rotation.z -= dt * 4.5; if (toca) { punto.position.copy(toca); rayo.geometry.setFromPoints([b.posicion, toca]); }
       const o2 = b && !toca ? buscar(b) : null; if (o2 !== senalado && o2?.grupo !== senalado?.grupo) { if (senalado) senalado.malla.material.emissive.set('#000'); if (o2) vibrar(b, 0.2, 20); } senalado = o2;
       if (o2 && !sujeto?.rueda) { rayo.visible = true; rayo.geometry.setFromPoints([b.posicion, wp(o2.grupo)]); }
       if (b && sujeto?.tipo) { const q = dondePegar(b, false); if (q) { rayo.visible = true; rayo.geometry.setFromPoints([b.posicion, wp(q === 'pastilla' ? T.freno.punto : T.rueda.grupo)]); } const c = dondePegar(b, true); if (c) mantener(c, dt, () => pegar(c)); else contacto = { id: null, t: 0 }; }
