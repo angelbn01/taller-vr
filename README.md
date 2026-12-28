@@ -24,9 +24,13 @@ Aquí se entrenan las dos mitades del oficio: **encontrar el problema y saber co
 
 ## Así se vive
 
-### 1. Entras por una pantalla
+### 1. Entras
 
-Primero ves tu propia sala, con una pantalla que te enseña el único botón que vas a usar: el gatillo. Marcas tu espacio libre en el suelo, la persiana se levanta y el taller te rodea.
+Abres la página en las gafas, escribes tu código y pulsas un botón. No hay que instalar nada.
+
+![Página de inicio: Marta de brazos cruzados, el código y el botón «Entrar en el taller»](img/readme/inicio.webp)
+
+Entonces ves tu propia sala, con una pantalla que te enseña el único botón que vas a usar: el gatillo. Marcas tu espacio libre en el suelo, la persiana se levanta y el taller te rodea.
 
 | | |
 |:---:|:---:|
