@@ -115,7 +115,7 @@ export const OBJETOS = { maleta: 'Maleta', factura: 'Factura antigua', hucha: 'H
 
 // ---------- Buzón de central: opcional ----------
 // Dirección que reparte los personajes a todas las gafas y recibe los resultados. Vacía: todo se queda en cada aparato.
-export const BUZON = { url: '' };
+export const BUZON = { url: 'https://script.google.com/macros/s/AKfycbxrntALdEvV9AApVXTK-eWWVYENPlpl5RjVhOrogmGwmzTagUf6GEyZywpYPLllNoYBiA/exec' };
 
 // ---------- Conversación con Marta. Su personalidad y las cinco fichas están en marta.md ----------
 export const PIEZA_NUEVA = { neumatico: 8, pastilla: 11 }; // mm de una pieza nueva, para comparar
