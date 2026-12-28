@@ -36,6 +36,12 @@ export const AYUDA_SEGUNDOS = 8;
 
 // Voz del jefe de taller. Cada clave es un audio en voz/. Si cambias un texto, vuelve a ejecutar generar_voces.mjs.
 export const VOZ = {
+  z_hola: 'Hola. Te damos la bienvenida. En la mano tienes un mando. Aprieta el gatillo, el botón que queda bajo tu dedo índice.',
+  z_suelo: 'Muy bien. Ese es el único botón que necesitas. Ahora agáchate, apoya el mando en el suelo y aprieta otra vez.',
+  z_p1: 'Ya puedes levantarte. Apunta al suelo, a una esquina del lado donde quieres el coche, y aprieta.',
+  z_p2: 'Ahora marca la otra esquina de ese mismo lado.',
+  z_p3: 'Y por último, marca detrás de ti, hasta donde puedas moverte sin chocar.',
+  z_entra: 'Perfecto. Sigue la pantalla con la mirada: se abre el taller.',
   orden: 'Este es el coche de Marta. Viene a cambiar los dos neumáticos delanteros. Antes de montar nada, revísalo bien.',
   medir: 'Coge el medidor. Mide en tres puntos: exterior, centro e interior.',
   medir_fin_legal: '¿Lo ves? Por fuera parecía aguantar. Por dentro está por debajo del límite legal de uno coma seis.',

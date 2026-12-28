@@ -6,11 +6,12 @@ import { COLORES } from './config.js';
 
 const V = THREE.Vector3;
 const linea = new THREE.MeshBasicMaterial({ color: COLORES.amarillo });
-const SUELO = 'Primero, el suelo\nAgáchate, apoya el mando en el suelo con los botones hacia arriba y aprieta el gatillo (dedo índice).';
+const DE = 5, HOLA = { paso: 1, de: DE, titulo: 'Este es tu botón', texto: 'Es el gatillo. Está bajo tu dedo índice y sirve para todo.\nApriétalo para empezar.', dibujo: 'gatillo', voz: 'z_hola' };
+const SUELO = { paso: 2, de: DE, titulo: 'Toca el suelo', texto: 'Agáchate, apoya el mando en el suelo y aprieta el gatillo.', dibujo: 'suelo', voz: 'z_suelo' };
 const PUNTOS = [
-  'Punto 1 de 3\nApunta al suelo, a una esquina del lado donde quieres el coche, y aprieta el gatillo.',
-  'Punto 2 de 3\nMarca la otra esquina de ese mismo lado.',
-  'Punto 3 de 3\nMarca detrás de ti, hasta donde puedas moverte sin chocar con nada.',
+  { paso: 3, de: DE, titulo: 'Marca una esquina', texto: 'Apunta al suelo, en el lado donde quieres el coche, y aprieta el gatillo.', dibujo: 'punto1', voz: 'z_p1', alto: -0.2 },
+  { paso: 4, de: DE, titulo: 'Ahora la otra', texto: 'Marca la otra esquina de ese mismo lado.', dibujo: 'punto2', voz: 'z_p2', alto: -0.2 },
+  { paso: 5, de: DE, titulo: 'Y detrás de ti', texto: 'Marca hasta dónde puedes moverte sin chocar con nada.', dibujo: 'punto3', voz: 'z_p3', alto: -0.2 },
 ];
 const MIN = 1, MAX = 4; // metros
 
@@ -38,8 +39,8 @@ export class Zona {
     escena.add(this.grupo);
   }
 
-  empezar() { this.activa = this.grupo.visible = true; this.fase = 'suelo'; this.suelo = this.alto = 0; this.puntos = []; this.mira = null; this.limpiar(); for (const b of [...this.bolas, this.cursor]) b.visible = false; this.decir(SUELO); }
-  pedir(aviso = '') { this.fase = `punto ${this.puntos.length + 1}`; this.decir((aviso ? aviso + '\n\n' : '') + PUNTOS[this.puntos.length]); }
+  empezar(saludo) { this.activa = this.grupo.visible = true; this.fase = saludo ? 'hola' : 'suelo'; this.suelo = this.alto = 0; this.puntos = []; this.mira = null; this.limpiar(); for (const b of [...this.bolas, this.cursor]) b.visible = false; this.decir(saludo ? HOLA : SUELO); }
+  pedir(aviso = '') { this.fase = `punto ${this.puntos.length + 1}`; this.decir({ ...PUNTOS[this.puntos.length], aviso }); }
   mover(dy, punto) { this.suelo += dy; this.alto = 0; this.puntos.forEach((p, i) => { punto(p); this.bolas[i].position.copy(p); }); } // las gafas han cambiado su origen: lo marcado sigue donde estaba
 
   limpiar() { for (const l of this.lados) l.cinta.visible = l.pared.visible = false; this.piso.visible = false; }
@@ -69,21 +70,22 @@ export class Zona {
 
   cada(cabeza, mano) {
     if (cabeza) this.alto = Math.max(this.alto, cabeza.y); // altura de pie, antes de agacharse
-    const p = this.mira = mano && this.fase !== 'suelo' ? this.enSuelo(mano) : null; this.cursor.visible = !!p; if (!p) return;
+    const p = this.mira = mano && this.fase.startsWith('punto') ? this.enSuelo(mano) : null; this.cursor.visible = !!p; if (!p) return;
     this.cursor.position.copy(p).y += 0.012;
     if (this.puntos.length === 1) this.pintar([this.puntos[0], p]); else if (this.puntos.length === 2) this.pintar(this.esquinas(this.rect(p)));
   }
   gatillo(mano) {
+    if (this.fase === 'hola') { this.fase = 'suelo'; return this.decir(SUELO); } // ya sabe usar el gatillo
     if (this.fase === 'suelo') {
-      if (this.alto && this.alto - mano.posicion.y < 1) return this.decir('El mando está demasiado alto.\n\n' + SUELO); // gatillo apretado sin querer
-      this.suelo = mano.posicion.y - 0.03; return this.pedir('Suelo listo. Levántate.');
+      if (this.alto && this.alto - mano.posicion.y < 1) return this.decir({ ...SUELO, aviso: 'El mando está demasiado alto.' }); // gatillo apretado sin querer
+      this.suelo = mano.posicion.y - 0.03; return this.pedir('¡Bien! Ya puedes levantarte.');
     }
     const p = this.enSuelo(mano); if (!p) return this.pedir('Apunta al suelo.');
     if (this.puntos.length < 2) {
-      if (this.puntos.length && p.distanceTo(this.puntos[0]) < MIN) return this.pedir('Muy cerca: deja al menos un metro entre las dos esquinas.');
+      if (this.puntos.length && p.distanceTo(this.puntos[0]) < MIN) return this.pedir('Muy cerca: deja al menos un metro.');
       const b = this.bolas[this.puntos.length]; b.position.copy(p); b.visible = true; this.puntos.push(p); return this.pedir();
     }
-    const r = this.rect(p); if (r.fondo < MIN) return this.pedir('Muy cerca: hace falta al menos un metro de fondo.');
+    const r = this.rect(p); if (r.fondo < MIN) return this.pedir('Muy cerca: hace falta al menos un metro.');
     if (r.ancho > MAX) { r.a.addScaledVector(r.u, (r.ancho - MAX) / 2); r.ancho = MAX; } r.fondo = Math.min(r.fondo, MAX); r.a.y = 0; // el taller mide lo que mide: la zona se queda en el centro de lo marcado
     const corto = Math.min(r.ancho, r.fondo); r.tipo = corto < 1.5 ? 'estático' : corto <= 2 ? 'compacta' : 'normal';
     this.activa = this.grupo.visible = false; this.alConfirmar(r, this.suelo);

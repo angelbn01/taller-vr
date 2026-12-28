@@ -35,7 +35,15 @@ function tono(f, dur, { tipo = 'sine', v = 0.15, a = 0, hasta = f } = {}) {
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + dur);
 }
+let aire; function soplo(dur, desde, hasta, v, a = 0) { // ruido filtrado: persiana y entrada en el taller
+  if (!ctx) return; if (!aire) { aire = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate); const x = aire.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1; }
+  const f = ctx.createBufferSource(), q = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime + a; f.buffer = aire; f.loop = true; q.type = 'bandpass'; q.Q.value = 0.8; q.frequency.setValueAtTime(desde, t); q.frequency.exponentialRampToValueAtTime(hasta, t + dur);
+  g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(v, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.001, t + dur); f.connect(q).connect(g).connect(ctx.destination); f.start(t); f.stop(t + dur);
+}
 export const sonido = {
+  enciende() { tono(220, 0.35, { v: 0.08, hasta: 880 }); tono(1320, 0.3, { v: 0.05, a: 0.3 }); },
+  persiana() { soplo(1.7, 160, 420, 0.22); for (let i = 0; i < 15; i++) tono(95 + (i % 3) * 14, 0.05, { tipo: 'square', v: 0.035, a: i * 0.11 }); tono(70, 0.25, { tipo: 'triangle', v: 0.3, a: 1.65, hasta: 45 }); },
+  entrar() { soplo(2.6, 120, 1500, 0.3); for (const [f, a] of [[196, 0], [294, 0.35], [392, 0.7], [588, 1.1], [784, 1.6]]) tono(f, 2.2 - a * 0.5, { v: 0.07, a }); },
   bien() { tono(660, 0.12); tono(990, 0.22, { a: 0.1 }); },
   mal() { tono(200, 0.22, { tipo: 'square', v: 0.06, hasta: 140 }); },
   clic() { tono(1200, 0.04, { tipo: 'triangle' }); },

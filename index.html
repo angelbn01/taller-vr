@@ -22,7 +22,7 @@ button.sec{background:#fff;font-size:17px;padding:13px 18px;border:1px solid #b4
 a{color:#1e1f22}
 #ayuda{position:fixed;inset:auto 0 0 0;z-index:9999;background:#1e1f22;color:#fff;padding:8px 14px;font-size:14px;text-align:center}
 </style>
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=5bd05b19","./js/central.js":"./js/central.js?v=5bd05b19","./js/charla.js":"./js/charla.js?v=5bd05b19","./js/config.js":"./js/config.js?v=5bd05b19","./js/contenido.js":"./js/contenido.js?v=5bd05b19","./js/fase0.js":"./js/fase0.js?v=5bd05b19","./js/final.js":"./js/final.js?v=5bd05b19","./js/ia.js":"./js/ia.js?v=5bd05b19","./js/informe.js":"./js/informe.js?v=5bd05b19","./js/inicio.js":"./js/inicio.js?v=5bd05b19","./js/juego.js":"./js/juego.js?v=5bd05b19","./js/marta.js":"./js/marta.js?v=5bd05b19","./js/mostrador.js":"./js/mostrador.js?v=5bd05b19","./js/ordenador.js":"./js/ordenador.js?v=5bd05b19","./js/sonido.js":"./js/sonido.js?v=5bd05b19","./js/tablet.js":"./js/tablet.js?v=5bd05b19","./js/taller.js":"./js/taller.js?v=5bd05b19","./js/zona.js":"./js/zona.js?v=5bd05b19"}}</script>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js?v=c7292eb0","./js/central.js":"./js/central.js?v=c7292eb0","./js/charla.js":"./js/charla.js?v=c7292eb0","./js/config.js":"./js/config.js?v=c7292eb0","./js/contenido.js":"./js/contenido.js?v=c7292eb0","./js/fase0.js":"./js/fase0.js?v=c7292eb0","./js/final.js":"./js/final.js?v=c7292eb0","./js/ia.js":"./js/ia.js?v=c7292eb0","./js/informe.js":"./js/informe.js?v=c7292eb0","./js/inicio.js":"./js/inicio.js?v=c7292eb0","./js/juego.js":"./js/juego.js?v=c7292eb0","./js/marta.js":"./js/marta.js?v=c7292eb0","./js/mostrador.js":"./js/mostrador.js?v=c7292eb0","./js/ordenador.js":"./js/ordenador.js?v=c7292eb0","./js/sonido.js":"./js/sonido.js?v=c7292eb0","./js/tablet.js":"./js/tablet.js?v=c7292eb0","./js/taller.js":"./js/taller.js?v=c7292eb0","./js/tele.js":"./js/tele.js?v=c7292eb0","./js/zona.js":"./js/zona.js?v=c7292eb0"}}</script>
 </head>
 <body>
 <header><canvas id="logo" role="img" aria-label="Rodi Motor Services"></canvas></header>
@@ -48,7 +48,7 @@ a{color:#1e1f22}
 <ol><li>Ponte de pie en el centro de tu espacio libre y pulsa <b>Entrar en el taller</b>.</li>
 <li>Apoya el mando en el suelo, con los botones hacia arriba, y aprieta el gatillo.</li>
 <li>Levántate y marca tres puntos en el suelo, apuntando y apretando el gatillo: las dos esquinas del lado donde quieres el coche y un punto detrás de ti.</li></ol>
-<p>Mientras marcas la zona ves tu sala. Después el taller lo tapa todo. Si te acercas al borde sale una rejilla amarilla, y si te sales vuelves a ver tu sala. Marca solo suelo libre: al menos 1 × 1 metro, mejor 2 × 2.</p>
+<p>Una pantalla te lo va explicando, con dibujos y voz. Mientras marcas la zona ves tu sala. Después la pantalla se abre y entras en el taller. Si te acercas al borde sale una rejilla amarilla, y si te sales vuelves a ver tu sala. Marca solo suelo libre: al menos 1 × 1 metro, mejor 2 × 2.</p>
 <h2>Para central</h2>
 <p>Crea y cambia los personajes de Marta, elige qué se evalúa y revisa las conversaciones. <span id="hechas"></span></p>
 <p><a class="boton" href="central.html">Abrir la página de central</a></p>
@@ -61,5 +61,5 @@ a{color:#1e1f22}
 { const b = document.getElementById('entrar'), otra = () => { if (!window.webLista) { b.textContent = 'Volver a cargar'; document.getElementById('estado').textContent = 'La web no se ha cargado bien. Pulsa el botón para cargarla otra vez.'; } };
 b.onclick = () => location.replace(location.pathname + '?r=' + Date.now()); addEventListener('error', otra, true); setTimeout(otra, 15000); }
 </script>
-<script type="module" src="js/inicio.js?v=5bd05b19"></script>
+<script type="module" src="js/inicio.js?v=c7292eb0"></script>
 </body></html>
