@@ -1,6 +1,6 @@
 <div align="center">
 
-![Una mano con guante mide el dibujo del neumático mientras Marta espera en el mostrador](img/readme/principal.jpg)
+![Dos manos con guantes: una sujeta la tablet con los pasos y la otra afloja la rueda con la pistola](img/readme/principal.jpg)
 
 # La clienta que no se fía
 
@@ -82,7 +82,7 @@ Al volver, el jefe de taller te da tu nota y consejos concretos sobre **lo que h
 
 ### 7. Y lo dices otra vez, mejor
 
-El taller se queda a oscuras y vuelves al momento que más te costó con Marta. Ella repite lo que dijo, tú lees lo que contestaste y se lo dices de otra manera. Marta reacciona y ves cuánto cambia su confianza. Un solo intento, menos de un minuto, y no toca tu nota.
+El taller se queda a oscuras y vuelves al momento que más te costó con Marta. Ella repite lo que dijo y el jefe de taller te recuerda lo que contestaste. La tablet te da una idea para decirlo mejor y un cartel verde te avisa: te toca hablar. Marta reacciona y ves cuánto cambia su confianza. Un solo intento, menos de un minuto, y no toca tu nota.
 
 ![Marta iluminada en el taller a oscuras, con la respuesta de antes y la de ahora en la tablet](img/readme/repeticion.jpg)
 
@@ -123,6 +123,8 @@ Hay también un **modo examen**, sin ayudas ni consejos.
 3. Activa el micrófono, escribe tu código y pulsa **Entrar en el taller**.
 
 Necesitas al menos 1 × 1 metro libre; mejor 2 × 2.
+
+Si Marta no te oye, el juego intenta reabrir el micrófono y te avisa en la tablet. Si sigue igual, apaga las gafas y vuelve a encenderlas.
 
 **Sin gafas**
 
