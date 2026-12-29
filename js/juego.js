@@ -376,7 +376,7 @@ async function aconsejar(quien) {
   const n = ++turnoVoz, id = quien.id, e = tablet.e, t0 = performance.now(), vivo = () => n === turnoVoz && partida === quien && quien.id === id && fase === 'fin' && !!sesion, espera = (ms) => new Promise((r) => setTimeout(r, ms));
   const hasta = async (f) => { do await espera(120); while (vivo() && !f()); return vivo(); };
   const fija = async (k) => { if (!vivo()) return; hablar(k); await hasta(() => !hablando()); };
-  const jefe = async (frases, alEmpezar) => { if (!vivo()) return; const j = (vozJefe = locutor(IA.vozMecanico, audio(), audio().destination, () => vivo() && alEmpezar?.())); for (const f of frases) if (f) j.decir(f); try { await j.fin(); } catch (x) { console.warn('consejos:', x.message); } };
+  const jefe = async (frases, alEmpezar) => { if (!vivo()) return; const j = (vozJefe = locutor(IA.vozMecanico, audio(), audio().destination, () => vivo() && alEmpezar?.(), 0.6)); for (const f of frases) if (f) j.decir(f); try { await j.fin(); } catch (x) { console.warn('consejos:', x.message); } };
   if (!(await hasta(() => { if (e.guarda === 'guardando' && performance.now() - t0 > 30000) tablet.poner({ guarda: 'sigue' }); return e.guarda !== 'guardando' && !e.valorando && !hablando(); }))) return;
   if (e.guarda === 'recien' || e.guarda === 'si') await fija('c_guardado');
   if (!(await hasta(() => e.guarda !== 'recien'))) return;
@@ -389,17 +389,23 @@ async function aconsejar(quien) {
     if (vivo()) tablet.poner({ diciendo: null });
   } else if (quien.charla) await fija('c_charla');
   if (p.revision < 30) await fija('c_revision'); if (p.cuestionario < 15) await fija('c_cuestionario');
-  await repasar(quien, vivo, fija, hasta);
+  await repasar(quien, vivo, fija, hasta, jefe);
   await fija('c_fin');
 }
 // Lo último y breve: volver al momento que más costó con Marta y decirlo de otra manera, una sola vez. No cambia la nota.
 let repasoVisto = false;
-async function repasar(quien, vivo, fija, hasta) {
+async function repasar(quien, vivo, fija, hasta, jefe) {
+  const idea = quien.valorado?.mejor && `«${quien.valorado.mejor}»`;
   const c = mostrador.charla, m = vivo() && hayClave() && c && quien.charla?.lineas === c.lineas && c.clave(quien.valorado?.dijiste); if (!m) return;
-  repasoVisto = false; sonido.rebobina(); mostrador.abrirRepaso(m); tablet.poner({ pagina: null, estado: 'espera', repaso: { ella: c.lineas[m.l - 1].t, antes: m.texto, cambioAntes: m.cambio, por: m.por } });
-  await fija('r_intro'); const r = !repasoVisto && vivo() ? await mostrador.repasar() : null;
+  repasoVisto = false; sonido.rebobina(); mostrador.abrirRepaso(m); tablet.poner({ pagina: null, estado: 'espera', repaso: { ella: c.lineas[m.l - 1].t, antes: m.texto, cambioAntes: m.cambio, idea: idea || quien.valorado?.consejos?.[0] || 'Pregúntale qué le preocupa y respóndele a eso, con palabras sencillas.' } });
+  let callado = false; mostrador.alHablar = () => { callado = true; callar(); vozJefe?.callar(); };
+  const turno = async () => { // después de Marta, el jefe avisa de que le toca hablar y le recuerda lo que dijo
+    const dicho = m.texto.length > 130 ? m.texto.slice(0, 130).replace(/\s+\S*$/, '') : m.texto, sigue = () => vivo() && !callado && !repasoVisto;
+    if (sigue()) await fija('r_turno'); if (sigue()) await jefe([dicho]); if (sigue()) await fija('r_prueba');
+  };
+  await fija('r_intro'); const r = !repasoVisto && vivo() ? await mostrador.repasar(turno) : null;
   if (r) { archivarSegundo(quien.id, r); if (!repasoVisto) await fija(r.cambio > r.cambioAntes ? 'r_mejor' : 'r_igual'); const t = performance.now(); if (vivo()) await hasta(() => repasoVisto || performance.now() - t > 5000); }
-  mostrador.cerrarRepaso(); if (partida === quien && fase === 'fin') tablet.poner({ repaso: null });
+  mostrador.alHablar = null; mostrador.cerrarRepaso(); if (partida === quien && fase === 'fin') tablet.poner({ repaso: null });
 }
 let fotoBuena = false, ultimoMotivo, leer = 0; // leer: segundos que se respeta el aviso anterior
 
@@ -533,15 +539,16 @@ function terminar(motivo) { // salida de emergencia: tras un corte las gafas no 
 }
 let quieto = 0, ultimoCuadro = 0, parones = []; // quieto: medios segundos sin recibir ninguna imagen
 const ESPERA_MENU = 25000;
+const hablandoElla = () => escribe || mostrador.activa || mostrador.repasando || ['charla', 'firma'].includes(fase); // aquí el gatillo se mantiene para hablar o firmar: no es pedir salir
 function vigilarVuelta() { // tras un corte la imagen tiene que volver; si no, se sale solo a la página para continuar
   if (sesion && tapada && performance.now() - tapada > ESPERA_MENU) return terminar('las gafas no devolvieron la imagen');
   if (sesion && medida.n && sesion.visibilityState !== 'hidden' && ++quieto >= (tapada ? 20 : 8)) return terminar('la imagen se congeló');
   if (!sesion || !vuelta || tapada) return;
   const s = (performance.now() - vuelta.t) / 1000;
   if (!vuelta.anotada && s > 3) { vuelta.anotada = true; cortes.push(`al volver: ${vuelta.n} imágenes, ${vuelta.poses} con posición`); apuntar(); }
-  if (pulsado && performance.now() - pulsado > 3000) return terminar('salida con el gatillo tras un corte');
+  if (pulsado && !hablandoElla() && performance.now() - pulsado > 5000) return terminar('salida con el gatillo tras un corte');
   if (s > 7 && !vuelta.poses) return terminar('la imagen no volvió');
-  if (s > 120) vuelta = null;
+  if (s > 30) vuelta = null;
 }
 setInterval(vigilarVuelta, 500);
 const mantiene = (si) => { if (si) { vigilarVuelta(); pulsado = performance.now(); } else { vigilarVuelta(); pulsado = 0; } };

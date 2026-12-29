@@ -191,14 +191,15 @@ const frecuencia = (r) => Number(/rate=(\d+)/.exec(r.headers.get('Content-Type')
 
 // Pide cada trozo de voz al momento y los reproduce en orden, mientras se descargan.
 // alEmpezar recibe el instante (performance.now) en que se oye el primer sonido.
-export function locutor(voz, ctx, destino, alEmpezar) {
+// colchon: segundos que se guardan antes de sonar, para que un tirón de la red no deje la frase a trozos.
+export function locutor(voz, ctx, destino, alEmpezar, colchon = 0.12) {
   let cuando = 0, cola = Promise.resolve(), cortado = false; const sonando = new Set();
   const poner = (buffer) => {
     if (cortado) return;
     const f = ctx.createBufferSource(); sonando.add(f); f.onended = () => sonando.delete(f);
     f.buffer = buffer; f.connect(destino);
-    if (!cuando) { cuando = ctx.currentTime + 0.06; alEmpezar?.(performance.now() + 60); }
-    cuando = Math.max(cuando, ctx.currentTime + 0.01);
+    if (!cuando) { cuando = ctx.currentTime + colchon; alEmpezar?.(performance.now() + colchon * 1000); }
+    if (cuando < ctx.currentTime + 0.01) cuando = ctx.currentTime + Math.max(0.2, colchon); // se quedó sin audio: una pausa y no varias
     f.start(cuando); cuando += buffer.duration;
   };
   async function reproducir(peticion) {

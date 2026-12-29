@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { COLORES as C } from './config.js';
 import { VOZ, TRABAJOS, PRUEBAS, PASTILLAS_MESA, BLOQUES, OBJETOS } from './contenido.js';
 import { Mezcla, sombra, lambert } from './taller.js';
-import { hablar, sonido } from './sonido.js';
+import { hablar, hablando, sonido } from './sonido.js';
 
 const V = THREE.Vector3, ALTO = 0.92, UMBRAL = 3, DELANTE = 0.68; // altura de la mesa, mm mínimos de pastilla y distancia de la mesa a la persona
 const caja = (x, y, z) => new THREE.BoxGeometry(x, y, z), cil = (r, h, n = 24, r2 = r) => new THREE.CylinderGeometry(r, r2, h, n), bola = (r, n = 20) => new THREE.SphereGeometry(r, n, Math.round(n * 0.7));
@@ -150,6 +150,7 @@ export class Final {
     }
     if (this.modo !== 'quiz') return; this.seguir(); if (this.q === 'q2') this.gira.rotation.z += dt * 0.5 * (this.resuelta ? 0.4 : 1);
     for (const o of this.todas) if (o.luz) { o.luz.s -= dt; if (o.luz.s <= 0) { o.luz = null; o.malla.material.emissive.set('#000'); } else o.malla.material.emissive.set(o.luz.color).multiplyScalar(0.55 * Math.min(1, o.luz.s * 2)); }
-    if (this.espera && (this.espera -= dt) <= 0) { this.espera = 0; const f = this.luego; this.luego = null; f?.(); }
+    if (this.espera && (this.espera = Math.max(0.001, this.espera - dt)) <= 0.001 && !(this.resuelta && hablando())) { // la explicación se oye entera antes de seguir
+      this.espera = 0; const f = this.luego; this.luego = null; f?.(); }
   }
 }

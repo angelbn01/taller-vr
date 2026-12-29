@@ -63,7 +63,7 @@ export class Mostrador {
   cerrarMicro() { if (this.grabadora?.state === 'recording') { this.grabadora.onstop = null; this.grabadora.stop(); } this.grabadora = null; this.entrada?.disconnect(); this.corriente?.getTracks().forEach((t) => t.stop()); this.corriente = this.entrada = this.oido = null; }
 
   // ---------- Conversación ----------
-  poner(estado) { this.estado = estado; this.ocio = 0; this.tablet.poner({ estado }); }
+  poner(estado) { this.estado = estado; this.ocio = 0; this.tablet.poner({ estado }); if (this.repaso) this.rotularTurno(estado); }
   async saludar() {
     if (this.estado !== 'antes') return; const n = this.n; this.poner('habla'); callar();
     try {
@@ -78,6 +78,7 @@ export class Mostrador {
   pulsar() { // gatillo apretado: a hablar
     if (this.estado === 'habla' && this.charla && !this.charla.decision) { this.voz?.callar(); this.cortarFija(); this.poner('oye'); }
     if (this.estado !== 'oye' || !this.corriente || this.silencio) return false;
+    this.alHablar?.();
     const tipo = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), g = (this.grabadora = new MediaRecorder(this.corriente, tipo ? { mimeType: tipo, audioBitsPerSecond: 32000 } : {})), trozos = [], t0 = performance.now(), n = this.n; this.pico = 0;
     g.ondataavailable = (e) => trozos.push(e.data);
     g.onstop = () => { if (n !== this.n) return; const t = performance.now(); if (t - t0 < 620 || this.pico < 0.004) { this.poner('oye'); this.avisar(t - t0 < 620 ? 'Mantén el gatillo apretado mientras hablas.' : 'No te oigo. Habla más cerca del micrófono.'); return; } this.procesar({ blob: new Blob(trozos, { type: g.mimeType }), t0: t }); };
@@ -130,17 +131,22 @@ export class Mostrador {
   }
   // ---------- Repetir un momento, con la partida ya terminada ----------
   get repasando() { return !!this.repaso && !this.repaso.cierra; }
+  rotularTurno(estado) { // el cartel de su lado dice qué toca hacer: es donde se está mirando
+    const c = { oye: ['Te toca hablar', '#1f9d55', 'Mantén el gatillo'], graba: ['Te escucho…', '#d8342b', 'Suelta al terminar'], piensa: ['Marta lo piensa…', '#e08a00', 'Un momento'] }[estado]; if (!c) return;
+    const g = this.lienzo.getContext('2d'); g.clearRect(0, 0, 384, 224); g.fillStyle = c[1]; g.beginPath(); g.roundRect(0, 0, 384, 224, 26); g.fill(); g.fillStyle = g.strokeStyle = '#fff'; g.textAlign = 'center'; g.beginPath(); g.roundRect(176, 20, 32, 54, 16); g.fill(); g.lineWidth = 7; g.beginPath(); g.arc(192, 54, 30, 0, Math.PI); g.moveTo(192, 84); g.lineTo(192, 100); g.moveTo(172, 100); g.lineTo(212, 100); g.stroke();
+    g.font = '800 42px Montserrat'; g.fillText(c[0], 192, 152, 360); g.font = '600 30px Inter'; g.fillText(c[2], 192, 196, 360); this.marca.material.map.needsUpdate = true; this.marca.visible = true; this.brinco = 0;
+  }
   rotular(titulo, cambio) {
     const g = this.lienzo.getContext('2d'), color = cambio > 0 ? '#1f9d55' : cambio < 0 ? '#d8342b' : '#7a7f85'; g.clearRect(0, 0, 384, 224); g.fillStyle = '#14151aee'; g.beginPath(); g.roundRect(0, 0, 384, 224, 26); g.fill(); g.fillStyle = color; g.beginPath(); g.roundRect(0, 0, 384, 66, [26, 26, 0, 0]); g.fill();
     g.textAlign = 'center'; g.fillStyle = '#fff'; g.font = '700 36px Montserrat'; g.fillText(titulo, 192, 46); g.font = '800 88px Montserrat'; g.fillText(cambio > 0 ? `+${cambio}` : String(cambio).replace('-', '−'), 192, 154); g.font = '600 26px Inter'; g.fillStyle = '#c9cdd1'; g.fillText('confianza', 192, 198);
     this.marca.material.map.needsUpdate = true; this.marca.visible = true; this.brinco = 0;
   }
   abrirRepaso(m) { this.n++; this.saliendo = null; this.repaso = { m, c: this.charla.volver(m), luz: 0, fallos: 0 }; this.estado = 'espera'; this.T.marta.grupo.visible = true; /* en el cuestionario, o si se fue, estaba escondida */ this.T.marta.sentir(m.confianza < 45 ? 'desconfiada' : 'neutra'); this.rotular('Antes', m.cambio); }
-  async repasar() { // Marta repite lo que dijo y escucha tu nueva respuesta. Devuelve cómo ha ido, o null si no se hace
+  async repasar(turno) { // Marta repite lo que dijo y escucha tu nueva respuesta. Devuelve cómo ha ido, o null si no se hace
     const n = this.n, R = this.repaso; this.montarAudio(); this.poner('habla');
     try { await this.abrirMicro(); } catch (e) { console.warn('micro', e.name); return null; } if (n !== this.n || R.cierra) { this.cerrarMicro(); return null; }
     const v = (this.voz = locutor(IA.voces[0], this.ctx, this.salida)); v.decir(R.c.lineas.at(-1).t); try { await Promise.race([v.fin(), new Promise((ok) => { R.corta = ok; })]); } catch (e) { console.warn('repaso:', e.message); } if (n !== this.n || R.cierra) return null;
-    return new Promise((ok) => { R.ok = ok; if (this.estado === 'habla') this.poner('oye'); });
+    return new Promise((ok) => { R.ok = ok; if (this.estado === 'habla') this.poner('oye'); turno?.(); }); // ya puede hablar: si aprieta el gatillo, el jefe se calla
   }
   async responder(blob, texto) {
     const n = this.n, R = this.repaso, m = R.m, sigue = () => n === this.n && !R.cierra; this.poner('piensa'); let voz;
@@ -197,7 +203,7 @@ export class Mostrador {
     }
     if (this.estado === 'graba' && this.oido) { this.oido.getFloatTimeDomainData(this.ondaMicro); let s = 0; for (const x of this.ondaMicro) s += x * x; const l = Math.sqrt(s / 512); this.pico = Math.max(this.pico, l); this.piloto.visible = true; this.piloto.scale.setScalar(0.8 + Math.min(1.4, l * 14)); if ((this.ocio += dt) > 40) this.soltar(); } else this.piloto.visible = false;
     if (this.saliendo !== null && (this.saliendo -= dt) < 0) { this.saliendo = null; this.alTerminar(); return; }
-    if (this.repaso) { this.alumbrar(dt); if (this.estado === 'oye' && this.repasando && (this.ocio += dt) > 45) this.cerrarRepaso(); return; }
+    if (this.repaso) { this.alumbrar(dt); if (this.estado === 'oye' && this.repasando && (this.ocio += dt) > 75) this.cerrarRepaso(); return; }
     if (!this.activa || !this.charla) return;
     this.tiempo += dt;
     if (this.estado === 'oye') {

@@ -10,18 +10,19 @@ export function prepararSonido() {
   for (const id of Object.keys(VOZ)) cargarVoz(id);
   return audio().resume();
 }
-// La frase nueva corta la anterior; con "despues" espera a que termine.
+// Una instrucción nueva corta a la anterior, que ya no sirve. Las explicaciones y las felicitaciones se oyen siempre enteras: lo siguiente espera su turno.
+const ENTERA = /^(o_|c_|f_|r_|z_entra|final|q_solucion|.*_bien$|.*_fin($|_))/;
 let pedida, cola = [];
 function decir(id, intentos = 15) {
   pedida = id;
-  if (!voces[id]) { if (intentos) setTimeout(() => { if (pedida === id && !sonando) decir(id, intentos - 1); }, 200); else pedida = null; return; }
+  if (!voces[id]) { if (intentos) setTimeout(() => { if (pedida === id && !sonando) decir(id, intentos - 1); }, 200); else { pedida = null; if (cola.length) decir(cola.shift()); } return; }
   const f = ctx.createBufferSource(); f.buffer = voces[id]; f.connect(ctx.destination); sonando = f;
   f.onended = () => { if (sonando !== f) return; sonando = null; pedida = null; if (cola.length) decir(cola.shift()); };
   f.start();
 }
 export function hablar(id, despues = false) {
   if (!ctx) return;
-  if (despues && (sonando || pedida)) { cola.push(id); return; }
+  if ((sonando || pedida) && (despues || ENTERA.test(pedida))) { cola = cola.filter((k) => k !== id && ENTERA.test(k)); cola.push(id); return; }
   cola = [];
   if (sonando) { const f = sonando; sonando = null; f.stop(); }
   decir(id);
