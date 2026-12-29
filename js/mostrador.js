@@ -13,6 +13,10 @@ const FIJAS = Object.keys(VOZ_MARTA);
 
 // Antes de entrar: el permiso del micrófono se pide una vez en la página, para que no salte en plena partida.
 export const pedirMicro = async () => { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); };
+const LIMPIO = { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, CRUDO = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+// Lo más alto que suena en una grabación, de 0 a 1. Un micrófono apagado da 0; uno abierto siempre recoge algo de ruido.
+const nivelDe = async (blob) => { try { const d = (await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await blob.arrayBuffer())).getChannelData(0); let p = 0; for (const x of d) p = Math.max(p, Math.abs(x)); return p; } catch { return -1; } };
+const APAGADO = 0.0006;
 export const estadoMicro = async () => { try { return (await navigator.permissions.query({ name: 'microphone' })).state; } catch { return 'prompt'; } };
 export const prepararCharla = () => Promise.allSettled([cargarGuion(), ...FIJAS.map((k) => cargarVoz('marta_' + k))]);
 
@@ -56,9 +60,14 @@ export class Mostrador {
     await new Promise((ok) => { f.onended = ok; setTimeout(ok, b.duration * 1000 + 400); }); if (this.fija === f) this.fija = null;
   }
   async abrirMicro() {
-    if (this.corriente) return;
-    this.corriente = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (this.corriente?.active) return; this.cerrarMicro();
+    this.corriente = await navigator.mediaDevices.getUserMedia({ audio: this.crudo ? CRUDO : LIMPIO });
     this.entrada = this.ctx.createMediaStreamSource(this.corriente); this.oido = new AnalyserNode(this.ctx, { fftSize: 512 }); this.entrada.connect(this.oido);
+  }
+  async reabrir(aviso) {
+    const n = this.n; this.estado = 'cierra'; this.cerrarMicro();
+    try { await this.abrirMicro(); } catch (e) { console.warn('micro', e.name); aviso = 'Las gafas no me dejan usar el micrófono. Sal, pulsa «Activar micrófono» en la página y vuelve a entrar.'; }
+    if (n !== this.n || this.estado !== 'cierra') return this.cerrarMicro(); this.poner('oye'); this.avisar(aviso, 'mal');
   }
   cerrarMicro() { if (this.grabadora?.state === 'recording') { this.grabadora.onstop = null; this.grabadora.stop(); } this.grabadora = null; this.entrada?.disconnect(); this.corriente?.getTracks().forEach((t) => t.stop()); this.corriente = this.entrada = this.oido = null; }
 
@@ -78,10 +87,24 @@ export class Mostrador {
   pulsar() { // gatillo apretado: a hablar
     if (this.estado === 'habla' && this.charla && !this.charla.decision) { this.voz?.callar(); this.cortarFija(); this.poner('oye'); }
     if (this.estado !== 'oye' || !this.corriente || this.silencio) return false;
+    if (!this.corriente.active) { this.reabrir('El micrófono se había cerrado y lo he abierto otra vez. Vuelve a apretar el gatillo y habla.'); return false; }
     this.alHablar?.();
     const tipo = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), g = (this.grabadora = new MediaRecorder(this.corriente, tipo ? { mimeType: tipo, audioBitsPerSecond: 32000 } : {})), trozos = [], t0 = performance.now(), n = this.n; this.pico = 0;
     g.ondataavailable = (e) => trozos.push(e.data);
-    g.onstop = () => { if (n !== this.n) return; const t = performance.now(); if (t - t0 < 620 || this.pico < 0.004) { this.poner('oye'); this.avisar(t - t0 < 620 ? 'Mantén el gatillo apretado mientras hablas.' : 'No te oigo. Habla más cerca del micrófono.'); return; } this.procesar({ blob: new Blob(trozos, { type: g.mimeType }), t0: t }); };
+    g.onstop = async () => {
+      if (n !== this.n) return; const t = performance.now(), blob = new Blob(trozos, { type: g.mimeType });
+      if (t - t0 < 620) { this.poner('oye'); return this.avisar('Mantén el gatillo apretado mientras hablas.'); }
+      if (this.pico < 0.004) { // el medidor no ha notado nada: manda lo que haya de verdad en la grabación
+        const p = await nivelDe(blob), pista = this.corriente?.getAudioTracks()[0]; if (n !== this.n) return;
+        try { localStorage.setItem('rodi.micro', JSON.stringify([...JSON.parse(localStorage.getItem('rodi.micro') || '[]'), { hora: new Date().toLocaleString('es'), medidor: this.pico, grabacion: p, bytes: blob.size, crudo: !!this.crudo, pista: [pista?.label, pista?.muted, pista?.readyState], motor: this.ctx.state }].slice(-12))); } catch { /* solo es para averiguar fallos: niveles, nunca la voz */ }
+        if (p < 0.012) { // -1: ni siquiera hay grabación
+          if (p > APAGADO) { this.poner('oye'); return this.avisar('No te oigo. Habla más cerca del micrófono.'); }
+          this.mudo = (this.mudo || 0) + 1; this.crudo = !this.crudo; // se abre de otra manera
+          return this.reabrir(this.mudo < 2 ? 'El micrófono no daba sonido y lo he reiniciado. Dilo otra vez.' : 'Las gafas tienen el micrófono apagado. Pulsa el botón Meta y actívalo, o quítatelas y vuelve a ponértelas.');
+        }
+      }
+      this.mudo = 0; this.procesar({ blob, t0: t });
+    };
     g.start(); this.poner('graba'); this.vibrar(0.5, 40); this.tablet.poner({ aviso: null }); return true;
   }
   soltar() { if (this.estado === 'graba' && this.grabadora?.state === 'recording') { const g = this.grabadora, n = this.n; setTimeout(() => { if (n === this.n && g.state === 'recording') g.stop(); }, 220); /* un poco más, para no comerse la última palabra */ this.vibrar(0.25, 30); this.T.marta.hacer('asiente'); this.estado = 'cierra'; this.tablet.poner({ estado: 'piensa' }); } }
